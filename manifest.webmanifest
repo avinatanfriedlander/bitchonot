@@ -1,0 +1,11 @@
+{
+  "name": "לוח בטחונות – פרידלנדר",
+  "short_name": "בטחונות",
+  "lang": "he",
+  "dir": "rtl",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#F7F5F2",
+  "theme_color": "#642D90",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

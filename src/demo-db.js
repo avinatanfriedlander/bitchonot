@@ -1,0 +1,89 @@
+// מצב הדגמה לבדיקת המראה בלבד: נתונים לדוגמה בזיכרון, בלי ענן.
+// נטען רק במחשב המקומי (localhost) עם ?demo בכתובת. לא נשמר כלום.
+import { buildTemplateSeed } from './templates.js';
+
+const uid = () => crypto.randomUUID();
+const me = { email: 'demo@local', display_name: 'אבינתן פרידלנדר', role: 'admin' };
+let templates = buildTemplateSeed().map((t) => ({ id: uid(), ...t }));
+const clients = [], items = [], reminders = [];
+let listener = () => {};
+const emit = (table, type, row) => setTimeout(() => listener(table, type, { ...row }), 0);
+
+function seedClient(name, deal_type, bank, lawyer, pct, archived = false) {
+  const id = uid();
+  clients.push({ id, name, deal_type, bank, lawyer, notes: null, archived, created_at: new Date().toISOString() });
+  const list = templates.filter((t) => t.deal_type === deal_type && t.bank === bank).sort((a, b) => a.position - b.position);
+  const doneCount = Math.round((list.length * pct) / 100);
+  list.forEach((t, i) => items.push({
+    id: uid(), client_id: id, position: t.position, title: t.title, optional: t.optional, manual: false, removed: false,
+    done: i < doneCount, done_by: i < doneCount ? 'רפאל' : null, done_at: i < doneCount ? '2026-12-20T12:03:00Z' : null, note: null,
+  }));
+  return id;
+}
+
+const levi = seedClient('משפחת לוי', 'יד שנייה', 'מזרחי טפחות', 'דנה כהן', 72);
+seedClient('משפחת כהן', 'דירה מקבלן', 'הפועלים', 'יוסי בר', 85);
+seedClient('משפחת אברהם', 'מחיר למשתכן', 'לאומי', 'נועה גל', 100);
+seedClient('משפחת ישראלי', 'יד שנייה – נכס לא רשום', 'דיסקונט', 'רון לוי', 45);
+seedClient('משפחת פרץ', 'יד שנייה', 'הבינלאומי', 'ענבר רז', 90);
+seedClient('משפחת בן דוד', 'מחיר למשתכן', 'הפועלים', 'עידן שגב', 60);
+const leviItems = items.filter((i) => i.client_id === levi);
+items.push({ id: uid(), client_id: levi, position: 999, title: 'לבקש נסח מעו״ד', optional: false, manual: true, removed: false, done: false, done_by: null, done_at: null, note: null });
+reminders.push({ id: uid(), item_id: leviItems[12].id, client_id: levi, recipient: 'avinatan', send_at: '2026-12-27T07:00:00Z', text: 'תזכורת', status: 'pending' });
+
+const patch = (arr, table, id, p) => {
+  const row = arr.find((r) => r.id === id);
+  if (!row) throw new Error('not found');
+  Object.assign(row, p);
+  emit(table, 'UPDATE', row);
+  return { ...row };
+};
+
+export async function session() { return { user: { email: me.email } }; }
+export async function signIn() {}
+export async function signUp() {}
+export async function signOut() { location.search = ''; }
+export function onAuthChange() { return { data: { subscription: { unsubscribe() {} } } }; }
+export async function currentMember() { return me; }
+export async function loadAll() {
+  return { clients: clients.map((c) => ({ ...c })), items: items.map((i) => ({ ...i })), reminders: reminders.map((r) => ({ ...r })), templates: templates.map((t) => ({ ...t })) };
+}
+export function subscribe(onChange, onStatus) { listener = onChange; onStatus && onStatus('SUBSCRIBED'); return () => { listener = () => {}; }; }
+
+export async function toggleItem(id, done) {
+  return patch(items, 'items', id, { done, done_by: done ? 'אבינתן פרידלנדר' : null, done_at: done ? new Date().toISOString() : null });
+}
+export async function setItemRemoved(id, removed) { return patch(items, 'items', id, { removed }); }
+export async function setItemNote(id, note) { return patch(items, 'items', id, { note: note.trim() || null }); }
+export async function deleteItem(id) {
+  const i = items.findIndex((r) => r.id === id);
+  const [row] = items.splice(i, 1);
+  emit('items', 'DELETE', { id: row.id });
+}
+export async function addManualItem(clientId, title, position) {
+  const row = { id: uid(), client_id: clientId, position, title: title.trim(), optional: false, manual: true, removed: false, done: false, done_by: null, done_at: null, note: null };
+  items.push(row); emit('items', 'INSERT', row); return { ...row };
+}
+export async function createClient({ name, deal_type, bank, lawyer, notes }) {
+  const id = seedClient(name.trim(), deal_type, bank, lawyer || null, 0);
+  const c = clients.find((x) => x.id === id); c.notes = notes || null;
+  emit('clients', 'INSERT', c);
+  items.filter((i) => i.client_id === id).forEach((i) => emit('items', 'INSERT', i));
+  return id;
+}
+export async function updateClient(id, p) { return patch(clients, 'clients', id, p); }
+export async function deleteClient(id) {
+  const i = clients.findIndex((c) => c.id === id);
+  clients.splice(i, 1);
+  emit('clients', 'DELETE', { id });
+}
+export async function createReminder(r) {
+  const row = { id: uid(), status: 'pending', ...r };
+  reminders.push(row); emit('reminders', 'INSERT', row); return { ...row };
+}
+export async function cancelReminder(id) { return patch(reminders, 'reminders', id, { status: 'cancelled' }); }
+export async function saveTemplates(deal_type, bank, rows) {
+  templates = templates.filter((t) => !(t.deal_type === deal_type && t.bank === bank))
+    .concat(rows.map((r, i) => ({ id: uid(), deal_type, bank, position: i + 1, title: r.title, optional: !!r.optional })));
+  return templates.map((t) => ({ ...t }));
+}

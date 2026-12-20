@@ -1,0 +1,70 @@
+// כל הגישה ל-Supabase: כניסה, קריאה, כתיבה ועדכון בלייב.
+// כל פונקציה זורקת שגיאה כשהפעולה נכשלת; ui.js מציג הודעה.
+import { createClient as createSupabase } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm';
+import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
+
+const sb = createSupabase(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
+
+const must = ({ data, error }) => { if (error) throw error; return data; };
+
+export async function session() { return must(await sb.auth.getSession()).session; }
+export async function signIn(email, password) { must(await sb.auth.signInWithPassword({ email: email.trim().toLowerCase(), password })); }
+export async function signUp(email, password) {
+  const data = must(await sb.auth.signUp({ email: email.trim().toLowerCase(), password }));
+  if (!data.session) throw new Error('confirm-email');
+}
+export async function signOut() { await sb.auth.signOut(); }
+export function onAuthChange(cb) { return sb.auth.onAuthStateChange((_e, s) => cb(s)); }
+
+export async function currentMember() {
+  const s = await session();
+  if (!s) return null;
+  const rows = must(await sb.from('members').select('email, display_name, role').eq('email', s.user.email.toLowerCase()));
+  return rows[0] || { email: s.user.email, display_name: '', role: null };
+}
+
+export async function loadAll() {
+  const [clients, items, reminders, templates] = await Promise.all([
+    sb.from('clients').select('*').order('created_at'),
+    sb.from('items').select('*').order('position'),
+    sb.from('reminders').select('*').order('send_at'),
+    sb.from('doc_templates').select('*').order('position'),
+  ]);
+  return { clients: must(clients), items: must(items), reminders: must(reminders), templates: must(templates) };
+}
+
+export function subscribe(onChange, onStatus) {
+  const ch = sb.channel('board');
+  for (const table of ['clients', 'items', 'reminders']) {
+    ch.on('postgres_changes', { event: '*', schema: 'public', table }, (p) => onChange(table, p.eventType, p.eventType === 'DELETE' ? p.old : p.new));
+  }
+  ch.subscribe((status) => onStatus && onStatus(status));
+  return () => sb.removeChannel(ch);
+}
+
+const one = async (q) => must(await q.select().single());
+
+export const toggleItem = (id, done) => one(sb.from('items').update({ done }).eq('id', id));
+export const setItemRemoved = (id, removed) => one(sb.from('items').update({ removed }).eq('id', id));
+export const setItemNote = (id, note) => one(sb.from('items').update({ note: note.trim() || null }).eq('id', id));
+export const deleteItem = async (id) => { must(await sb.from('items').delete().eq('id', id)); };
+export async function addManualItem(clientId, title, position) {
+  return one(sb.from('items').insert({ client_id: clientId, title: title.trim(), manual: true, position }));
+}
+
+export async function createClient({ name, deal_type, bank, lawyer, notes }) {
+  return must(await sb.rpc('create_client', { p_name: name, p_deal_type: deal_type, p_bank: bank, p_lawyer: lawyer || '', p_notes: notes || '' }));
+}
+export const updateClient = (id, patch) => one(sb.from('clients').update(patch).eq('id', id));
+export const deleteClient = async (id) => {
+  const rows = must(await sb.from('clients').delete().eq('id', id).select('id'));
+  if (!rows.length) throw new Error('not-allowed');
+};
+
+export const createReminder = (r) => one(sb.from('reminders').insert(r));
+export const cancelReminder = (id) => one(sb.from('reminders').update({ status: 'cancelled' }).eq('id', id));
+
+export async function saveTemplates(deal_type, bank, rows) {
+  must(await sb.rpc('save_templates', { p_deal_type: deal_type, p_bank: bank, p_rows: rows.map((r) => ({ title: r.title, optional: !!r.optional })) }));
+  return must(await sb.from('doc_templates').select('*').order('position'));
+}

@@ -56,3 +56,44 @@ export function formatWho(name, isoDate) {
   const parts = Object.fromEntries(whoFmt.formatToParts(new Date(isoDate)).map((p) => [p.type, p.value]));
   return `${name} · ${parts.day}.${parts.month} ${parts.hour}:${parts.minute}`;
 }
+
+// ===== תאריכים בשעון ישראל =====
+const ilParts = (d) => Object.fromEntries(
+  new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jerusalem', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', weekday: 'short', hour12: false })
+    .formatToParts(d).map((p) => [p.type, p.value]),
+);
+const dayKey = (d) => { const p = ilParts(d); return `${p.year}-${p.month}-${p.day}`; };
+const dayNumber = (d) => { const p = ilParts(d); return Date.UTC(+p.year, +p.month - 1, +p.day) / 86400000; };
+const WEEKDAYS = { Sun: 'ראשון', Mon: 'שני', Tue: 'שלישי', Wed: 'רביעי', Thu: 'חמישי', Fri: 'שישי', Sat: 'שבת' };
+
+export const RECIPIENTS = { avinatan: 'אבינתן', rafael: 'רפאל' };
+
+export function isTodayIL(iso, now = new Date()) {
+  return dayKey(new Date(iso)) === dayKey(now);
+}
+
+export function whenLabel(iso, now = new Date()) {
+  const d = new Date(iso), p = ilParts(d);
+  const diff = dayNumber(d) - dayNumber(now);
+  const day = diff === 0 ? 'היום' : diff === 1 ? 'מחר' : diff > 1 && diff < 7 ? WEEKDAYS[p.weekday] : `${p.day}.${p.month}`;
+  return `${day} ${p.hour}:${p.minute}`;
+}
+
+export function reminderLabel(r, now = new Date()) {
+  const who = RECIPIENTS[r.recipient] || r.recipient;
+  if (r.status === 'sent') return `נשלחה ל${who}`;
+  if (r.status === 'failed') return 'לא נשלחה – בדקו';
+  return `תזכורת ל${who} · ${whenLabel(r.send_at, now)}`;
+}
+
+export function statsFor(clients, items, reminders, now = new Date()) {
+  const active = clients.filter((c) => !c.archived);
+  const byClient = {};
+  for (const i of items) (byClient[i.client_id] ||= []).push(i);
+  const nearDone = active.filter((c) => { const p = progress(byClient[c.id]); return !p.complete && p.percent !== null && p.percent >= 80; }).length;
+  const remindersToday = reminders.filter((r) => (r.status === 'pending' || r.status === 'queued') && isTodayIL(r.send_at, now)).length;
+  return { active: active.length, nearDone, remindersToday };
+}
+
+export function firstName(name) { return String(name || '').trim().split(/\s+/)[0] || ''; }
+export function initials(name) { return String(name || '').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join(''); }

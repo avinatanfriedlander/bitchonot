@@ -1,0 +1,558 @@
+// המסכים והאירועים של לוח הבטחונות.
+import * as L from './logic.js';
+import { DEAL_TYPES, BANKS } from './templates.js';
+
+const DEMO = ['localhost', '127.0.0.1'].includes(location.hostname) && new URLSearchParams(location.search).has('demo');
+const db = await import(DEMO ? './demo-db.js' : './db.js');
+
+const S = {
+  me: null, clients: [], items: [], reminders: [], templates: [],
+  sel: null, q: '', archive: false, view: 'board', live: 'ok', addOpen: false,
+  rules: { type: DEAL_TYPES[0], bank: BANKS[0], rows: null, dirty: false },
+};
+const app = document.getElementById('app');
+const isAdmin = () => S.me?.role === 'admin';
+const narrow = () => matchMedia('(max-width: 899px)').matches;
+
+// ===== עזרים =====
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const svg = (d, cls = 'icon') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const I = {
+  search: svg('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>'),
+  bell: svg('<path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/>'),
+  check: svg('<path d="m5 12 5 5 9-10"/>', ''),
+  more: svg('<circle cx="12" cy="5" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="12" cy="19" r="1.4"/>'),
+  plus: svg('<path d="M12 5v14M5 12h14"/>'),
+  back: svg('<path d="m9 6 6 6-6 6"/>'),
+  up: svg('<path d="m6 15 6-6 6 6"/>'), down: svg('<path d="m6 9 6 6 6-6"/>'),
+  trash: svg('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'),
+  gear: svg('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 3 15H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.2-2.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 9 4.6V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0 1.2 2.9H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/>'),
+  archive: svg('<rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10h14V9M10 13h4"/>'),
+  download: svg('<path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/>'),
+  out: svg('<path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/>'),
+};
+
+let toastTimer;
+function toast(msg, error = false) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.className = `show${error ? ' error' : ''}`;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.className = ''; }, error ? 5000 : 2600);
+}
+const netError = (e) => !navigator.onLine || /fetch|network|Failed to fetch|NetworkError/i.test(String(e?.message || e));
+const failMsg = (e) => (netError(e) ? 'השינוי לא נשמר – אין חיבור' : 'השינוי לא נשמר. נסו שוב.');
+
+const itemsOf = (cid) => S.items.filter((i) => i.client_id === cid).sort((a, b) => a.position - b.position);
+const progressOf = (cid) => L.progress(itemsOf(cid));
+const client = (id) => S.clients.find((c) => c.id === id);
+const metaLine = (c) => [c.deal_type, c.bank, c.lawyer ? `עו״ד ${c.lawyer}` : ''].filter(Boolean).map(esc).join(' · ');
+
+function visibleClients() {
+  const list = S.clients.filter((c) => !!c.archived === S.archive && L.matchesSearch(c, S.q));
+  const p = Object.fromEntries(list.map((c) => [c.id, progressOf(c.id)]));
+  return L.sortClients(list, p);
+}
+
+// ===== התחברות =====
+function renderLogin(mode = 'in', error = '') {
+  app.innerHTML = `
+  <main class="login"><form class="box" id="login" novalidate>
+    <img src="assets/logo.png" alt="פרידלנדר">
+    <h1>לוח בטחונות</h1>
+    <div class="tabs" role="tablist">
+      <button type="button" role="tab" aria-selected="${mode === 'in'}" data-mode="in">כניסה</button>
+      <button type="button" role="tab" aria-selected="${mode === 'up'}" data-mode="up">הרשמה בפעם הראשונה</button>
+    </div>
+    ${mode === 'up' ? '<p class="hint">בחרו סיסמה לעצמכם (6 תווים לפחות). אפשר להירשם רק עם מייל שאבינתן הוסיף לצוות.</p>' : ''}
+    <label class="field"><span>מייל</span><input type="email" name="email" autocomplete="email" inputmode="email" dir="ltr" required></label>
+    <label class="field"><span>סיסמה</span><input type="password" name="password" autocomplete="${mode === 'up' ? 'new-password' : 'current-password'}" dir="ltr" required minlength="6"></label>
+    ${error ? `<p class="err" role="alert">${esc(error)}</p>` : ''}
+    <button class="btn primary" type="submit">${mode === 'up' ? 'הרשמה וכניסה' : 'כניסה'}</button>
+  </form></main>`;
+  const form = document.getElementById('login');
+  form.querySelectorAll('[data-mode]').forEach((b) => b.onclick = () => renderLogin(b.dataset.mode));
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const email = form.email.value, password = form.password.value;
+    if (!email.includes('@') || password.length < 6) return renderLogin(mode, 'צריך מייל תקין וסיסמה של 6 תווים לפחות.');
+    form.querySelector('button[type=submit]').disabled = true;
+    try {
+      await (mode === 'up' ? db.signUp(email, password) : db.signIn(email, password));
+      await boot();
+    } catch (err) {
+      const m = String(err?.message || err);
+      const msg = /Invalid login/i.test(m) ? 'המייל או הסיסמה לא נכונים.'
+        : /already registered/i.test(m) ? 'המייל הזה כבר רשום. עברו ללשונית "כניסה".'
+        : /confirm-email|not confirmed/i.test(m) ? 'ההרשמה נקלטה, אבל הכניסה מחכה לאישור מייל. בקשו מאבינתן לבדוק את ההגדרות.'
+        : /Password should/i.test(m) ? 'הסיסמה צריכה להיות 6 תווים לפחות.'
+        : netError(err) ? 'אין חיבור לאינטרנט. נסו שוב.' : 'משהו השתבש. נסו שוב.';
+      renderLogin(mode, msg);
+    }
+  };
+}
+
+function renderNoAccess(email) {
+  app.innerHTML = `<main class="login"><div class="box">
+    <img src="assets/logo.png" alt="פרידלנדר"><h1>עוד אין לך גישה</h1>
+    <p>המייל <b class="ltr">${esc(email)}</b> עוד לא קיבל גישה ללוח. בקשו מאבינתן להוסיף אתכם, ואז היכנסו שוב.</p>
+    <button class="btn" id="out">יציאה</button></div></main>`;
+  document.getElementById('out').onclick = async () => { await db.signOut(); renderLogin(); };
+}
+
+// ===== מעטפת =====
+function renderShell() {
+  app.innerHTML = `
+  <header class="top">
+    <div class="brand"><img src="assets/logo-mark.png" alt="פרידלנדר"><span class="sep" aria-hidden="true"></span><h1>לוח בטחונות</h1></div>
+    <label class="search"><span class="sr">חיפוש לקוח</span>${I.search}<input id="q" data-key="q" type="search" placeholder="חיפוש לקוח" value="${esc(S.q)}"></label>
+    <div class="top-actions">
+      <button class="btn primary" data-act="new-client">${I.plus}<span class="lbl-long">לקוח חדש</span><span class="lbl-short">חדש</span></button>
+      <button class="avatar" data-act="menu" aria-label="תפריט" aria-haspopup="true">${esc(L.initials(S.me.display_name || S.me.email))}</button>
+    </div>
+  </header>
+  <div id="view"></div>`;
+  const q = document.getElementById('q');
+  q.oninput = () => { S.q = q.value; renderRegions(); };
+  refresh();
+}
+
+function refresh() {
+  const view = document.getElementById('view');
+  if (!view) return;
+  // שמירת מיקוד והקלדה, כדי שעדכון בלייב לא יקטע הקלדה
+  const a = document.activeElement, key = a?.dataset?.key, val = a?.value, pos = a?.selectionStart;
+  if (S.view === 'rules') view.innerHTML = rulesHtml();
+  else {
+    view.innerHTML = `<section class="stats" id="stats"></section><div id="banners"></div>
+      <div class="main"><section class="cards" id="cards" aria-label="לקוחות"></section><section class="detail" id="detail" aria-label="פרטי לקוח"></section></div>`;
+    renderRegions();
+  }
+  if (key) {
+    const el = document.querySelector(`[data-key="${key}"]`);
+    if (el) { el.focus(); if (val !== undefined && el.value !== val && key !== 'q') el.value = val; try { el.setSelectionRange(pos, pos); } catch {} }
+  }
+}
+
+function renderRegions() {
+  if (S.view !== 'board') return;
+  const a = document.activeElement, key = a?.dataset?.key, val = a?.value, pos = a?.selectionStart;
+  const st = L.statsFor(S.clients, S.items, S.reminders);
+  document.getElementById('stats').innerHTML = `
+    <div class="stat"><b>${st.active}</b><span>לקוחות פעילים</span></div>
+    <div class="stat"><b>${st.nearDone}</b><span>קרובים לסיום</span></div>
+    <div class="stat"><b>${st.remindersToday}</b><span>תזכורות היום</span></div>`;
+  document.getElementById('banners').innerHTML = [
+    S.archive ? `<div class="banner">מציג את הארכיון<button class="btn" data-act="archive-view">חזרה ללקוחות פעילים</button></div>` : '',
+    S.live === 'down' ? `<div class="banner warn">העדכון בלייב נותק. מנסה להתחבר מחדש…</div>` : '',
+    DEMO ? `<div class="banner warn">מצב הדגמה במחשב המקומי – הנתונים לדוגמה ולא נשמרים</div>` : '',
+  ].join('');
+  const list = visibleClients();
+  if (S.sel && !list.some((c) => c.id === S.sel) && !client(S.sel)) S.sel = null;
+  if (!S.sel && list.length && !narrow()) S.sel = list[0].id;
+  document.getElementById('cards').innerHTML = list.length ? list.map(cardHtml).join('') : emptyHtml();
+  const d = document.getElementById('detail');
+  const c = client(S.sel);
+  d.className = `detail${c ? '' : ' placeholder'}`;
+  d.innerHTML = c ? detailHtml(c) : '<p>בחרו לקוח כדי לראות את רשימת המסמכים שלו.</p>';
+  document.body.classList.toggle('detail-open', !!c && narrow() && S.mobileOpen);
+  if (key) {
+    const el = document.querySelector(`[data-key="${key}"]`);
+    if (el && el !== document.activeElement) { el.focus(); if (key !== 'q' && val !== undefined) el.value = val; try { el.setSelectionRange(pos, pos); } catch {} }
+  }
+}
+
+function emptyHtml() {
+  if (S.q) return `<div class="empty"><p>לא נמצא לקוח בשם "${esc(S.q)}".</p></div>`;
+  if (S.archive) return `<div class="empty"><p>הארכיון ריק. לקוח שהושלם ועבר לארכיון יופיע כאן.</p></div>`;
+  return `<div class="empty"><h3>עוד אין לקוחות בלוח</h3><p>מוסיפים לקוח, בוחרים סוג עסקה ובנק, ורשימת המסמכים נוצרת לבד.</p><button class="btn primary" data-act="new-client">${I.plus}לקוח חדש</button></div>`;
+}
+
+function cardHtml(c) {
+  const p = progressOf(c.id);
+  const missing = p.total - p.done;
+  return `<button class="card${c.id === S.sel ? ' sel' : ''}" data-act="select" data-id="${c.id}" aria-pressed="${c.id === S.sel}">
+    <h3>${esc(c.name)}</h3>
+    <div class="meta">${metaLine(c)}</div>
+    <div class="prog"><div class="bar" aria-hidden="true"><i style="width:${p.percent ?? 0}%"></i></div><span class="pct">${p.percent === null ? '—' : `${p.percent}%`}</span></div>
+    <div class="foot">${p.complete ? '<span class="tag done">הושלם</span>' : p.total === 0 ? '<span class="meta">אין פריטים פעילים</span>' : `<span class="meta">עוד ${missing} ${missing === 1 ? 'מסמך חסר' : 'מסמכים חסרים'}</span>`}</div>
+  </button>`;
+}
+
+function ringHtml(p) {
+  const r = 46, len = 2 * Math.PI * r, val = p.percent ?? 0;
+  return `<div class="ring" role="img" aria-label="${p.percent ?? 0} אחוז הושלמו"><svg viewBox="0 0 112 112">
+    <defs><linearGradient id="rg" x1="0" x2="1"><stop offset="0" stop-color="#FBAB18"/><stop offset="1" stop-color="#F37222"/></linearGradient></defs>
+    <circle cx="56" cy="56" r="${r}" fill="none" stroke="#EFEDF2" stroke-width="10"/>
+    <circle cx="56" cy="56" r="${r}" fill="none" stroke="url(#rg)" stroke-width="10" stroke-linecap="round" stroke-dasharray="${len}" stroke-dashoffset="${len * (1 - val / 100)}"/>
+  </svg><b>${p.percent === null ? '—' : `${val}%`}</b></div>`;
+}
+
+function detailHtml(c) {
+  const items = itemsOf(c.id);
+  const active = items.filter((i) => !i.removed), removed = items.filter((i) => i.removed);
+  const p = L.progress(items);
+  return `
+  <button class="link quiet back" data-act="back">${I.back}חזרה ללקוחות</button>
+  <div class="dhead"><div><h2>${esc(c.name)}</h2><div class="meta">${metaLine(c)}</div></div>${ringHtml(p)}</div>
+  <div class="dactions">
+    <button class="link quiet" data-act="edit-client">ערוך פרטים</button>
+    ${c.archived ? '<button class="link quiet" data-act="unarchive">החזר ללקוחות פעילים</button>'
+      : `<button class="link ${p.complete ? '' : 'quiet'}" data-act="archive">העבר לארכיון</button>`}
+    ${isAdmin() ? '<button class="link danger" data-act="delete-client">מחק לקוח</button>' : ''}
+  </div>
+  ${c.notes ? `<p class="notes">${esc(c.notes)}</p>` : ''}
+  <ul class="list">${active.length ? active.map(itemHtml).join('') : '<li class="item"><span class="meta">אין פריטים פעילים. אפשר להחזיר פריט שהורד או להוסיף משימה.</span></li>'}</ul>
+  <div class="add-row">${S.addOpen
+    ? `<input data-key="new-task" id="new-task" maxlength="200" placeholder="מה צריך לעשות?" aria-label="משימה חדשה"><button class="btn purple" data-act="add-task">הוסף</button><button class="link quiet" data-act="add-cancel">ביטול</button>`
+    : `<button class="link" data-act="add-open">${I.plus}הוסף משימה</button>`}</div>
+  ${removed.length ? `<details class="removed"><summary>הורדו מהרשימה (${removed.length})</summary><ul class="list">${removed.map((i) => `<li><span>${esc(i.title)}</span><button class="link" data-act="restore" data-id="${i.id}">החזר</button></li>`).join('')}</ul></details>` : ''}`;
+}
+
+function itemHtml(i) {
+  const rems = S.reminders.filter((r) => r.item_id === i.id && r.status !== 'cancelled');
+  const open = rems.filter((r) => r.status === 'pending' || r.status === 'queued');
+  const past = rems.filter((r) => r.status === 'sent' || r.status === 'failed').slice(-1);
+  const sub = [i.done && i.done_by ? L.formatWho(L.firstName(i.done_by), i.done_at) : '', i.note ? esc(i.note) : ''].filter(Boolean);
+  const tags = [i.optional ? '<span class="tag">לפי הצורך</span>' : '', i.manual ? '<span class="tag">ידני</span>' : '',
+    ...past.map((r) => `<span class="tag rem ${r.status}">${esc(L.reminderLabel(r))}</span>`)].filter(Boolean);
+  return `<li class="item${i.done ? ' done' : ''}" data-id="${i.id}">
+    <button class="check" role="checkbox" aria-checked="${i.done}" aria-label="${esc(i.title)}" data-act="toggle" data-id="${i.id}">${I.check}</button>
+    <div class="ibody"><div class="ititle">${esc(i.title)}</div>
+      ${sub.length ? `<div class="isub">${sub.join(' · ')}</div>` : ''}
+      ${tags.length ? `<div class="itags">${tags.join('')}</div>` : ''}</div>
+    <div class="iside">
+      ${open.map((r) => `<button class="tag rem" data-act="cancel-rem" data-id="${r.id}" title="לחצו כדי לבטל">${I.bell}${esc(L.reminderLabel(r))}</button>`).join('')}
+      ${open.length ? '' : `<button class="bell" data-act="remind" data-id="${i.id}" aria-label="תזכורת: ${esc(i.title)}">${I.bell}<span class="lbl">תזכורת</span></button>`}
+      <button class="more" data-act="item-menu" data-id="${i.id}" aria-label="עוד פעולות: ${esc(i.title)}">${I.more}</button>
+    </div>
+  </li>`;
+}
+
+// ===== תפריטים צפים =====
+function popMenu(anchor, entries) {
+  closeMenu();
+  const m = document.createElement('div');
+  m.className = 'menu'; m.id = 'menu'; m.setAttribute('role', 'menu');
+  m.innerHTML = entries.map((e, n) => (e.html ? e.html : `<button role="menuitem" data-n="${n}">${e.icon || ''}${esc(e.label)}</button>`)).join('');
+  document.body.appendChild(m);
+  const r = anchor.getBoundingClientRect();
+  const left = Math.min(Math.max(8, r.left + window.scrollX), window.scrollX + innerWidth - m.offsetWidth - 8);
+  m.style.left = `${left}px`;
+  m.style.top = `${r.bottom + window.scrollY + 6}px`;
+  m.onclick = (ev) => { const b = ev.target.closest('[data-n]'); if (!b) return; closeMenu(); entries[+b.dataset.n].run(); };
+  m.querySelector('button')?.focus();
+  setTimeout(() => document.addEventListener('click', outside, { once: true }), 0);
+  function outside(ev) { if (!m.contains(ev.target)) closeMenu(); else document.addEventListener('click', outside, { once: true }); }
+}
+function closeMenu() { document.getElementById('menu')?.remove(); }
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); });
+
+// ===== חלונות =====
+function dialog(html, onSubmit) {
+  const d = document.createElement('dialog');
+  d.className = 'dlg';
+  d.innerHTML = `<form method="dialog" novalidate>${html}</form>`;
+  document.body.appendChild(d);
+  const form = d.querySelector('form');
+  form.addEventListener('click', (e) => { if (e.target.closest('[data-close]')) { e.preventDefault(); d.close(); } });
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const btn = form.querySelector('[type=submit]');
+    const errEl = form.querySelector('.err');
+    btn.disabled = true;
+    try { const msg = await onSubmit(form); if (msg) { errEl.textContent = msg; btn.disabled = false; return; } d.close(); }
+    catch (err) { errEl.textContent = failMsg(err); btn.disabled = false; }
+  };
+  d.addEventListener('close', () => d.remove());
+  d.showModal();
+  return d;
+}
+const chipGroup = (name, options, checked) => `<div class="chips" role="radiogroup">${options.map((o) => `<label><input type="radio" name="${name}" value="${esc(o)}" ${o === checked ? 'checked' : ''} required><span>${esc(o)}</span></label>`).join('')}</div>`;
+
+function clientDialog(c) {
+  dialog(`<h2>${c ? 'עריכת פרטי לקוח' : 'לקוח חדש'}</h2>
+    <label class="field"><span>שם הלקוח</span><input name="name" maxlength="120" value="${esc(c?.name)}" placeholder="למשל: משפחת כהן" required></label>
+    ${c ? `<p class="hint">סוג העסקה והבנק: ${esc(c.deal_type)} · ${esc(c.bank)}. כדי לשנות אותם, פותחים לקוח חדש.</p>` : `
+    <div class="field"><span>סוג עסקה</span>${chipGroup('deal_type', DEAL_TYPES)}</div>
+    <div class="field"><span>בנק</span>${chipGroup('bank', BANKS)}</div>`}
+    <label class="field"><span>עורך דין (לא חובה)</span><input name="lawyer" maxlength="80" value="${esc(c?.lawyer)}"></label>
+    <label class="field"><span>הערות (לא חובה)</span><textarea name="notes" maxlength="2000">${esc(c?.notes)}</textarea></label>
+    <p class="err" role="alert"></p>
+    <div class="row"><button class="btn primary" type="submit">${c ? 'שמירה' : 'יצירת לקוח'}</button><button class="btn" data-close>ביטול</button></div>`,
+  async (f) => {
+    const name = f.name.value.trim();
+    if (!name) return 'צריך לכתוב שם לקוח.';
+    if (c) { await db.updateClient(c.id, { name, lawyer: f.lawyer.value.trim() || null, notes: f.notes.value.trim() || null }); toast('הפרטים נשמרו'); return; }
+    const deal = f.querySelector('[name=deal_type]:checked')?.value, bank = f.querySelector('[name=bank]:checked')?.value;
+    if (!deal || !bank) return 'צריך לבחור סוג עסקה ובנק.';
+    const id = await db.createClient({ name, deal_type: deal, bank, lawyer: f.lawyer.value, notes: f.notes.value });
+    await reload();
+    S.sel = id; S.archive = false; S.mobileOpen = true; S.addOpen = false;
+    renderRegions();
+    toast('הלקוח נוסף, ורשימת המסמכים מוכנה');
+  });
+}
+
+function tomorrowNineLocal() {
+  const d = new Date(); d.setDate(d.getDate() + 1); d.setHours(9, 0, 0, 0);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T09:00`;
+}
+
+function reminderDialog(item) {
+  const c = client(item.client_id);
+  const meIsRafael = /רפאל/.test(S.me.display_name || '');
+  dialog(`<h2>תזכורת בוואטסאפ</h2>
+    <p class="hint">${esc(item.title)} – ${esc(c.name)}</p>
+    <div class="field"><span>למי לשלוח</span>${chipGroup('to', Object.values(L.RECIPIENTS), meIsRafael ? 'רפאל' : 'אבינתן')}</div>
+    <div class="field"><span>מתי</span>${chipGroup('when', ['עכשיו', 'בתאריך ושעה'], 'בתאריך ושעה')}
+      <input type="datetime-local" name="at" value="${tomorrowNineLocal()}" aria-label="תאריך ושעה"></div>
+    <label class="field"><span>הטקסט שיישלח</span><textarea name="text" maxlength="500">${esc(L.defaultReminderText(item.title, c.name))}</textarea></label>
+    <p class="hint">התזכורת יוצאת מהוואטסאפ של המשרד, כשהמחשב במשרד דולק. בשבת היא תצא אחרי צאת השבת.</p>
+    <p class="err" role="alert"></p>
+    <div class="row"><button class="btn primary" type="submit">שמירת תזכורת</button><button class="btn" data-close>ביטול</button></div>`,
+  async (f) => {
+    const to = Object.keys(L.RECIPIENTS).find((k) => L.RECIPIENTS[k] === f.querySelector('[name=to]:checked')?.value);
+    const now = f.querySelector('[name=when]:checked')?.value === 'עכשיו';
+    const text = f.text.value.trim();
+    if (!to) return 'צריך לבחור למי לשלוח.';
+    if (!text) return 'צריך לכתוב טקסט לתזכורת.';
+    let at = new Date();
+    if (!now) {
+      if (!f.at.value) return 'צריך לבחור תאריך ושעה.';
+      at = new Date(f.at.value);
+      if (at < new Date(Date.now() - 60000)) return 'הזמן שבחרתם כבר עבר. בחרו זמן עתידי, או "עכשיו".';
+    }
+    const r = await db.createReminder({ item_id: item.id, client_id: item.client_id, recipient: to, send_at: at.toISOString(), text });
+    upsert('reminders', r); renderRegions();
+    toast(now ? 'התזכורת תצא בדקות הקרובות' : 'התזכורת נשמרה');
+  });
+}
+
+function noteDialog(item) {
+  dialog(`<h2>הערה</h2><p class="hint">${esc(item.title)}</p>
+    <label class="field"><span>הערה קצרה</span><textarea name="note" maxlength="300" placeholder="למשל: אצל עו״ד, לבקש עד חמישי">${esc(item.note)}</textarea></label>
+    <p class="err" role="alert"></p>
+    <div class="row"><button class="btn primary" type="submit">שמירה</button><button class="btn" data-close>ביטול</button></div>`,
+  async (f) => { upsert('items', await db.setItemNote(item.id, f.note.value)); renderRegions(); });
+}
+
+function confirmDialog(title, text, okLabel, run) {
+  dialog(`<h2>${esc(title)}</h2><p>${esc(text)}</p><p class="err" role="alert"></p>
+    <div class="row"><button class="btn danger" type="submit">${esc(okLabel)}</button><button class="btn" data-close>ביטול</button></div>`, run);
+}
+
+// ===== פעולות =====
+function upsert(table, row) {
+  const arr = S[table], i = arr.findIndex((r) => r.id === row.id);
+  if (i >= 0) arr[i] = { ...arr[i], ...row }; else arr.push(row);
+}
+
+async function reload() { Object.assign(S, await db.loadAll()); }
+
+async function toggle(id) {
+  const it = S.items.find((i) => i.id === id);
+  if (!it) return;
+  const before = { done: it.done, done_by: it.done_by, done_at: it.done_at };
+  Object.assign(it, { done: !it.done, done_by: !it.done ? S.me.display_name : null, done_at: !it.done ? new Date().toISOString() : null });
+  renderRegions();
+  try { upsert('items', await db.toggleItem(id, it.done)); renderRegions(); }
+  catch (e) { Object.assign(it, before); renderRegions(); toast(failMsg(e), true); }
+}
+
+async function act(fn, okMsg) {
+  try { await fn(); renderRegions(); if (okMsg) toast(okMsg); } catch (e) { toast(failMsg(e), true); }
+}
+
+function itemMenu(btn, item) {
+  popMenu(btn, [
+    { label: item.note ? 'ערוך הערה' : 'הוסף הערה', run: () => noteDialog(item) },
+    { label: 'תזכורת חדשה', icon: I.bell, run: () => reminderDialog(item) },
+    { label: 'הורד מהרשימה', run: () => act(async () => upsert('items', await db.setItemRemoved(item.id, true)), 'הפריט הורד מהרשימה של הלקוח') },
+    ...(item.manual ? [{ label: 'מחק משימה', icon: I.trash, run: () => confirmDialog('מחיקת משימה', `למחוק את "${item.title}"?`, 'מחק', async () => { await db.deleteItem(item.id); S.items = S.items.filter((x) => x.id !== item.id); renderRegions(); }) }] : []),
+  ]);
+}
+
+function mainMenu(btn) {
+  popMenu(btn, [
+    { html: `<div class="who">${esc(S.me.display_name || '')}<br><span class="ltr">${esc(S.me.email)}</span></div>` },
+    { label: S.archive ? 'לקוחות פעילים' : 'ארכיון', icon: I.archive, run: () => { S.archive = !S.archive; S.sel = null; S.view = 'board'; refresh(); } },
+    { label: 'ייצוא לאקסל', icon: I.download, run: exportCsv },
+    ...(isAdmin() ? [{ label: 'טבלת כללים', icon: I.gear, run: () => { S.view = 'rules'; S.rules.rows = null; refresh(); } }] : []),
+    { label: 'יציאה', icon: I.out, run: async () => { await db.signOut(); location.reload(); } },
+  ].map((e, n, arr) => e));
+}
+
+function exportCsv() {
+  const by = {};
+  for (const i of S.items) (by[i.client_id] ||= []).push(i);
+  const list = L.sortClients(S.clients, Object.fromEntries(S.clients.map((c) => [c.id, progressOf(c.id)])));
+  const blob = new Blob([L.toCsv(list, by)], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  const d = new Date();
+  a.href = URL.createObjectURL(blob);
+  a.download = `בטחונות-${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}.${d.getFullYear()}.csv`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  toast('הקובץ ירד למחשב');
+}
+
+app.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-act]');
+  if (!b) return;
+  const id = b.dataset.id;
+  const c = client(S.sel);
+  switch (b.dataset.act) {
+    case 'new-client': return clientDialog();
+    case 'menu': return mainMenu(b);
+    case 'select': S.sel = id; S.addOpen = false; S.mobileOpen = true; renderRegions(); if (narrow()) document.getElementById('detail').scrollTop = 0; return;
+    case 'back': S.mobileOpen = false; renderRegions(); return;
+    case 'archive-view': S.archive = false; S.sel = null; return refresh();
+    case 'toggle': return toggle(id);
+    case 'remind': return reminderDialog(S.items.find((i) => i.id === id));
+    case 'item-menu': return itemMenu(b, S.items.find((i) => i.id === id));
+    case 'restore': return act(async () => upsert('items', await db.setItemRemoved(id, false)), 'הפריט חזר לרשימה');
+    case 'cancel-rem': return confirmDialog('ביטול תזכורת', 'לבטל את התזכורת הזו? היא לא תישלח.', 'בטל תזכורת', async () => { upsert('reminders', await db.cancelReminder(id)); renderRegions(); toast('התזכורת בוטלה'); });
+    case 'edit-client': return clientDialog(c);
+    case 'archive': return act(async () => { upsert('clients', await db.updateClient(c.id, { archived: true })); S.sel = null; S.mobileOpen = false; }, 'הלקוח עבר לארכיון');
+    case 'unarchive': return act(async () => { upsert('clients', await db.updateClient(c.id, { archived: false })); S.archive = false; S.sel = c.id; }, 'הלקוח חזר ללקוחות הפעילים');
+    case 'delete-client': return confirmDialog('מחיקת לקוח', `למחוק את ${c.name}? אי אפשר לבטל.`, 'מחק לצמיתות', async () => {
+      await db.deleteClient(c.id);
+      S.clients = S.clients.filter((x) => x.id !== c.id); S.items = S.items.filter((x) => x.client_id !== c.id); S.reminders = S.reminders.filter((x) => x.client_id !== c.id);
+      S.sel = null; S.mobileOpen = false; renderRegions(); toast('הלקוח נמחק');
+    });
+    case 'add-open': S.addOpen = true; renderRegions(); document.getElementById('new-task')?.focus(); return;
+    case 'add-cancel': S.addOpen = false; return renderRegions();
+    case 'add-task': return addTask();
+    default: return rulesClick(b, e);
+  }
+});
+app.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.target.id === 'new-task') { e.preventDefault(); addTask(); }
+  if (e.key === 'Escape' && e.target.id === 'new-task') { S.addOpen = false; renderRegions(); }
+});
+
+async function addTask() {
+  const input = document.getElementById('new-task');
+  const title = input?.value.trim();
+  if (!title) { input?.focus(); return; }
+  const c = client(S.sel);
+  const pos = Math.max(0, ...itemsOf(c.id).map((i) => i.position)) + 1;
+  input.disabled = true;
+  try { upsert('items', await db.addManualItem(c.id, title, pos)); S.addOpen = true; renderRegions(); const n = document.getElementById('new-task'); if (n) { n.value = ''; n.focus(); } }
+  catch (e) { input.disabled = false; toast(failMsg(e), true); }
+}
+
+// ===== טבלת כללים (מנהל) =====
+function rulesRows() {
+  if (!S.rules.rows) {
+    S.rules.rows = S.templates.filter((t) => t.deal_type === S.rules.type && t.bank === S.rules.bank)
+      .sort((a, b) => a.position - b.position).map((t) => ({ title: t.title, optional: t.optional }));
+    S.rules.dirty = false;
+  }
+  return S.rules.rows;
+}
+
+function rulesHtml() {
+  const rows = rulesRows();
+  return `<main class="rules"><div class="panel">
+    <button class="link quiet" data-act="rules-back" style="justify-self:start">${I.back}חזרה ללוח</button>
+    <h2>טבלת כללים</h2>
+    <p class="hint">בוחרים סוג עסקה ובנק, ועורכים את רשימת המסמכים של הצירוף הזה. שינוי כאן משפיע רק על לקוחות חדשים.</p>
+    <div class="field"><span>סוג עסקה</span><div class="chips">${DEAL_TYPES.map((t) => `<label><input type="radio" name="rt" value="${esc(t)}" ${t === S.rules.type ? 'checked' : ''} data-act="rules-combo"><span>${esc(t)}</span></label>`).join('')}</div></div>
+    <div class="field"><span>בנק</span><div class="chips">${BANKS.map((b) => `<label><input type="radio" name="rb" value="${esc(b)}" ${b === S.rules.bank ? 'checked' : ''} data-act="rules-combo"><span>${esc(b)}</span></label>`).join('')}</div></div>
+  </div>
+  <div class="panel">
+    <h3>${esc(S.rules.type)} · ${esc(S.rules.bank)} – ${rows.length} מסמכים</h3>
+    <div>${rows.map((r, n) => `<div class="rrow">
+      <span class="n">${n + 1}</span>
+      <input type="text" data-key="rt-${n}" data-rule="${n}" value="${esc(r.title)}" maxlength="200" aria-label="שם המסמך ${n + 1}">
+      <label class="opt"><input type="checkbox" data-opt="${n}" ${r.optional ? 'checked' : ''}>לפי הצורך</label>
+      <span class="ops"><button data-act="rules-up" data-n="${n}" aria-label="למעלה" ${n === 0 ? 'disabled' : ''}>${I.up}</button><button data-act="rules-down" data-n="${n}" aria-label="למטה" ${n === rows.length - 1 ? 'disabled' : ''}>${I.down}</button><button data-act="rules-del" data-n="${n}" aria-label="מחיקה">${I.trash}</button></span>
+    </div>`).join('')}</div>
+    <button class="link" data-act="rules-add" style="justify-self:start">${I.plus}הוסף מסמך</button>
+    <div class="savebar"><button class="btn primary" data-act="rules-save" ${S.rules.dirty ? '' : 'disabled'}>שמירת הרשימה</button>
+      <button class="btn" data-act="rules-reset" ${S.rules.dirty ? '' : 'disabled'}>ביטול השינויים</button>
+      <span class="hint">${S.rules.dirty ? 'יש שינויים שלא נשמרו' : ''}</span></div>
+  </div></main>`;
+}
+
+function rulesClick(b, e) {
+  const n = +b.dataset.n, rows = S.rules.rows;
+  const mark = () => { S.rules.dirty = true; refresh(); };
+  switch (b.dataset.act) {
+    case 'rules-back':
+      if (S.rules.dirty && !confirm('יש שינויים שלא נשמרו. לצאת בלי לשמור?')) return;
+      S.view = 'board'; S.rules.rows = null; return refresh();
+    case 'rules-combo': {
+      const t = document.querySelector('[name=rt]:checked').value, bk = document.querySelector('[name=rb]:checked').value;
+      if (t === S.rules.type && bk === S.rules.bank) return;
+      if (S.rules.dirty && !confirm('יש שינויים שלא נשמרו. לעבור בלי לשמור?')) { e.preventDefault(); return; }
+      S.rules.type = t; S.rules.bank = bk; S.rules.rows = null; return refresh();
+    }
+    case 'rules-up': [rows[n - 1], rows[n]] = [rows[n], rows[n - 1]]; return mark();
+    case 'rules-down': [rows[n + 1], rows[n]] = [rows[n], rows[n + 1]]; return mark();
+    case 'rules-del': rows.splice(n, 1); return mark();
+    case 'rules-add': rows.push({ title: '', optional: false }); S.rules.dirty = true; refresh(); document.querySelector(`[data-rule="${rows.length - 1}"]`)?.focus(); return;
+    case 'rules-reset': S.rules.rows = null; return refresh();
+    case 'rules-save': return saveRules(b);
+  }
+}
+app.addEventListener('input', (e) => {
+  if (e.target.dataset.rule !== undefined) { S.rules.rows[+e.target.dataset.rule].title = e.target.value; markDirtyQuiet(); }
+});
+app.addEventListener('change', (e) => {
+  if (e.target.dataset.opt !== undefined) { S.rules.rows[+e.target.dataset.opt].optional = e.target.checked; markDirtyQuiet(); }
+});
+function markDirtyQuiet() {
+  S.rules.dirty = true;
+  document.querySelectorAll('[data-act=rules-save],[data-act=rules-reset]').forEach((x) => { x.disabled = false; });
+  const h = document.querySelector('.savebar .hint'); if (h) h.textContent = 'יש שינויים שלא נשמרו';
+}
+async function saveRules(btn) {
+  const rows = S.rules.rows.filter((r) => r.title.trim());
+  if (!rows.length) { toast('הרשימה ריקה. צריך לפחות מסמך אחד.', true); return; }
+  btn.disabled = true;
+  try { S.templates = await db.saveTemplates(S.rules.type, S.rules.bank, rows); S.rules.rows = null; refresh(); toast('הרשימה נשמרה. היא תחול על לקוחות חדשים.'); }
+  catch (e) { btn.disabled = false; toast(failMsg(e), true); }
+}
+
+// ===== עדכון בלייב =====
+let rerenderTimer;
+function applyChange(table, type, row) {
+  if (type === 'DELETE') {
+    S[table] = S[table].filter((r) => r.id !== row.id);
+    if (table === 'clients') { S.items = S.items.filter((x) => x.client_id !== row.id); S.reminders = S.reminders.filter((x) => x.client_id !== row.id); }
+  } else upsert(table, row);
+  clearTimeout(rerenderTimer);
+  rerenderTimer = setTimeout(() => (S.view === 'board' ? renderRegions() : null), 60);
+}
+function onLive(status) {
+  const was = S.live;
+  S.live = status === 'SUBSCRIBED' ? 'ok' : (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') ? 'down' : S.live;
+  if (was !== S.live && S.view === 'board') renderRegions();
+  if (was === 'down' && S.live === 'ok') reload().then(renderRegions).catch(() => {});
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && S.me) reload().then(() => (S.view === 'board' ? renderRegions() : null)).catch(() => {});
+});
+addEventListener('resize', () => { if (!narrow()) document.body.classList.remove('detail-open'); });
+
+// ===== הפעלה =====
+async function boot() {
+  try {
+    const s = await db.session();
+    if (!s) return renderLogin();
+    const me = await db.currentMember();
+    if (!me?.role) return renderNoAccess(me?.email || s.user.email);
+    S.me = me;
+    await reload();
+    renderShell();
+    db.subscribe(applyChange, onLive);
+  } catch (e) {
+    app.innerHTML = `<main class="login"><div class="box"><h1>אין חיבור</h1><p>${netError(e) ? 'אין חיבור לאינטרנט.' : 'לא הצלחנו לטעון את הלוח.'} נסו לרענן את הדף.</p><button class="btn primary" onclick="location.reload()">רענון</button></div></main>`;
+  }
+}
+boot();
+if ('serviceWorker' in navigator && !DEMO && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});

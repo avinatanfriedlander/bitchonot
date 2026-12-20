@@ -64,3 +64,40 @@ test('toCsv starts with BOM and escapes quotes', () => {
 test('formatWho uses Israel time', () => {
   assert.equal(formatWho('רפאל', '2026-12-20T12:03:00Z'), 'רפאל · 20.12 14:03');
 });
+
+import { reminderLabel, statsFor, initials, firstName } from '../src/logic.js';
+
+// 20.12.2026 is a Sunday. 10:00 Israel = 08:00Z
+const NOW = new Date('2026-12-20T08:00:00Z');
+
+test('reminderLabel: pending today / tomorrow / weekday, sent, failed', () => {
+  assert.equal(reminderLabel({ status: 'pending', recipient: 'avinatan', send_at: '2026-12-20T13:30:00Z' }, NOW), 'תזכורת לאבינתן · היום 15:30');
+  assert.equal(reminderLabel({ status: 'queued', recipient: 'rafael', send_at: '2026-12-21T07:00:00Z' }, NOW), 'תזכורת לרפאל · מחר 09:00');
+  assert.equal(reminderLabel({ status: 'pending', recipient: 'avinatan', send_at: '2026-12-24T07:00:00Z' }, NOW), 'תזכורת לאבינתן · חמישי 09:00');
+  assert.equal(reminderLabel({ status: 'pending', recipient: 'avinatan', send_at: '2027-01-05T07:00:00Z' }, NOW), 'תזכורת לאבינתן · 05.01 09:00');
+  assert.equal(reminderLabel({ status: 'sent', recipient: 'rafael', send_at: '2026-12-19T07:00:00Z' }, NOW), 'נשלחה לרפאל');
+  assert.equal(reminderLabel({ status: 'failed', recipient: 'rafael', send_at: '2026-12-19T07:00:00Z' }, NOW), 'לא נשלחה – בדקו');
+});
+
+test('statsFor counts active clients, near completion (≥80%, not complete) and today reminders', () => {
+  const clients = [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd', archived: true }];
+  const items = [
+    ...mk(10, (i) => ({ client_id: 'a', done: i < 8 })),
+    ...mk(10, (i) => ({ client_id: 'b', done: i < 3 })),
+    ...mk(2, () => ({ client_id: 'c', done: true })),
+    ...mk(2, () => ({ client_id: 'd', done: false })),
+  ];
+  const reminders = [
+    { status: 'pending', send_at: '2026-12-20T20:00:00Z' },
+    { status: 'queued', send_at: '2026-12-20T06:00:00Z' },
+    { status: 'cancelled', send_at: '2026-12-20T09:00:00Z' },
+    { status: 'pending', send_at: '2026-12-20T22:30:00Z' },
+  ];
+  assert.deepEqual(statsFor(clients, items, reminders, NOW), { active: 3, nearDone: 1, remindersToday: 2 });
+});
+
+test('initials and firstName', () => {
+  assert.equal(initials('אבינתן פרידלנדר'), 'אפ');
+  assert.equal(initials('רפאל'), 'ר');
+  assert.equal(firstName('אבינתן פרידלנדר'), 'אבינתן');
+});
