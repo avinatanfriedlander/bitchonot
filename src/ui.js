@@ -382,6 +382,7 @@ function clientDialog(c) {
     await reload();
     S.sel = id; S.archive = false; S.mobileOpen = true; S.addOpen = false;
     renderRegions();
+    if (narrow()) scrollTo(0, 0);
     toast(dueFailed ? 'הלקוח נוסף, אבל תאריך הביצוע לא נשמר. אפשר להוסיף אותו בעריכת הפרטים.' : 'הלקוח נוסף, ורשימת המסמכים מוכנה');
   });
 }
@@ -499,8 +500,8 @@ app.addEventListener('click', (e) => {
     case 'new-client': return clientDialog();
     case 'menu': return mainMenu(b);
     case 'tab': return setTab(id);
-    case 'select': S.sel = id; S.addOpen = false; S.mobileOpen = true; renderRegions(); if (narrow()) document.getElementById('detail').scrollTop = 0; return;
-    case 'back': S.mobileOpen = false; renderRegions(); return;
+    case 'select': if (narrow()) S.listY = scrollY; S.sel = id; S.addOpen = false; S.mobileOpen = true; renderRegions(); if (narrow()) scrollTo(0, 0); return;
+    case 'back': S.mobileOpen = false; renderRegions(); scrollTo(0, S.listY || 0); return;
     case 'archive-view': S.archive = false; S.sel = null; return refresh();
     case 'toggle': return toggle(id);
     case 'remind': return reminderDialog(S.items.find((i) => i.id === id));
