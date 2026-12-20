@@ -14,6 +14,9 @@ export async function signUp(email, password) {
   if (!data.session) throw new Error('confirm-email');
 }
 export async function signOut() { await sb.auth.signOut(); }
+// קישור לבחירת סיסמה חדשה. הקישור במייל חוזר לדף הזה.
+export async function resetPassword(email) { must(await sb.auth.resetPasswordForEmail(email.trim().toLowerCase(), { redirectTo: location.origin + location.pathname })); }
+export async function setPassword(password) { must(await sb.auth.updateUser({ password })); }
 export function onAuthChange(cb) { return sb.auth.onAuthStateChange((_e, s) => cb(s)); }
 
 export async function currentMember() {

@@ -3,6 +3,8 @@ import * as L from './logic.js';
 import { DEAL_TYPES, BANKS } from './templates.js';
 
 const DEMO = ['localhost', '127.0.0.1'].includes(location.hostname) && new URLSearchParams(location.search).has('demo');
+// קישור "שכחתי סיסמה" חוזר עם type=recovery בכתובת. קוראים את זה לפני שספריית הכניסה מנקה את הכתובת.
+let RECOVERY = /type=recovery/.test(location.hash);
 const db = await import(DEMO ? './demo-db.js' : './db.js');
 
 const S = {
@@ -55,6 +57,59 @@ function visibleClients() {
 }
 
 // ===== התחברות =====
+function renderForgot(note = '', error = '') {
+  app.innerHTML = `
+  <main class="login"><form class="box" id="forgot" novalidate>
+    <img src="assets/logo.png" alt="פרידלנדר">
+    <h1>שכחתי סיסמה</h1>
+    <p class="hint">כתבו את המייל שלכם. נשלח אליו קישור, ובו בוחרים סיסמה חדשה.</p>
+    <label class="field"><span>מייל</span><input type="email" name="email" autocomplete="email" inputmode="email" dir="ltr" required></label>
+    ${note ? `<p class="hint" role="status"><b>${esc(note)}</b></p>` : ''}
+    ${error ? `<p class="err" role="alert">${esc(error)}</p>` : ''}
+    <button class="btn primary" type="submit">שלחו לי קישור</button>
+    <button class="link quiet" type="button" data-back>חזרה לכניסה</button>
+  </form></main>`;
+  const form = document.getElementById('forgot');
+  form.querySelector('[data-back]').onclick = () => renderLogin('in');
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const email = form.email.value.trim();
+    if (!email.includes('@')) return renderForgot('', 'צריך מייל תקין.');
+    form.querySelector('button[type=submit]').disabled = true;
+    try { await db.resetPassword(email); renderForgot('שלחנו קישור למייל. פתחו אותו במכשיר הזה, ובחרו סיסמה חדשה.'); }
+    catch (err) { renderForgot('', /rate limit|seconds/i.test(String(err?.message)) ? 'כבר נשלח קישור לפני רגע. חכו דקה ונסו שוב.' : netError(err) ? 'אין חיבור לאינטרנט. נסו שוב.' : 'לא הצלחנו לשלוח את הקישור. נסו שוב.'); }
+  };
+}
+
+function renderNewPassword(error = '') {
+  app.innerHTML = `
+  <main class="login"><form class="box" id="newpw" novalidate>
+    <img src="assets/logo.png" alt="פרידלנדר">
+    <h1>בחירת סיסמה חדשה</h1>
+    <label class="field"><span>סיסמה חדשה (6 תווים לפחות)</span><input type="password" name="p1" autocomplete="new-password" dir="ltr" required minlength="6"></label>
+    <label class="field"><span>שוב את אותה סיסמה</span><input type="password" name="p2" autocomplete="new-password" dir="ltr" required minlength="6"></label>
+    ${error ? `<p class="err" role="alert">${esc(error)}</p>` : ''}
+    <button class="btn primary" type="submit">שמירה וכניסה</button>
+  </form></main>`;
+  const form = document.getElementById('newpw');
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const p1 = form.p1.value, p2 = form.p2.value;
+    if (p1.length < 6) return renderNewPassword('הסיסמה צריכה להיות 6 תווים לפחות.');
+    if (p1 !== p2) return renderNewPassword('שתי הסיסמאות לא זהות. נסו שוב.');
+    form.querySelector('button[type=submit]').disabled = true;
+    try {
+      await db.setPassword(p1);
+      RECOVERY = false;
+      history.replaceState(null, '', location.pathname + location.search);
+      toast('הסיסמה נשמרה');
+      await boot();
+    } catch (err) {
+      renderNewPassword(/should be different/i.test(String(err?.message)) ? 'זו הסיסמה הקודמת. בחרו סיסמה אחרת.' : netError(err) ? 'אין חיבור לאינטרנט. נסו שוב.' : 'לא הצלחנו לשמור. פתחו שוב את הקישור מהמייל.');
+    }
+  };
+}
+
 function renderLogin(mode = 'in', error = '') {
   app.innerHTML = `
   <main class="login"><form class="box" id="login" novalidate>
@@ -69,9 +124,11 @@ function renderLogin(mode = 'in', error = '') {
     <label class="field"><span>סיסמה</span><input type="password" name="password" autocomplete="${mode === 'up' ? 'new-password' : 'current-password'}" dir="ltr" required minlength="6"></label>
     ${error ? `<p class="err" role="alert">${esc(error)}</p>` : ''}
     <button class="btn primary" type="submit">${mode === 'up' ? 'הרשמה וכניסה' : 'כניסה'}</button>
+    ${mode === 'in' ? '<button class="link quiet" type="button" data-forgot>שכחתי סיסמה</button>' : ''}
   </form></main>`;
   const form = document.getElementById('login');
   form.querySelectorAll('[data-mode]').forEach((b) => b.onclick = () => renderLogin(b.dataset.mode));
+  form.querySelector('[data-forgot]')?.addEventListener('click', () => renderForgot());
   form.onsubmit = async (e) => {
     e.preventDefault();
     const email = form.email.value, password = form.password.value;
@@ -543,7 +600,8 @@ addEventListener('resize', () => { if (!narrow()) document.body.classList.remove
 async function boot() {
   try {
     const s = await db.session();
-    if (!s) return renderLogin();
+    if (!s) return renderLogin('in', RECOVERY ? 'הקישור מהמייל כבר לא בתוקף. לחצו "שכחתי סיסמה" ונשלח חדש.' : '');
+    if (RECOVERY) return renderNewPassword();
     const me = await db.currentMember();
     if (!me?.role) return renderNoAccess(me?.email || s.user.email);
     S.me = me;

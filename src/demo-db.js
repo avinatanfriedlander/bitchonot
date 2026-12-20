@@ -42,6 +42,8 @@ const patch = (arr, table, id, p) => {
 export async function session() { return { user: { email: me.email } }; }
 export async function signIn() {}
 export async function signUp() {}
+export async function resetPassword() {}
+export async function setPassword() {}
 export async function signOut() { location.search = ''; }
 export function onAuthChange() { return { data: { subscription: { unsubscribe() {} } } }; }
 export async function currentMember() { return me; }
