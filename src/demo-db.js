@@ -89,3 +89,4 @@ export async function saveTemplates(deal_type, bank, rows) {
     .concat(rows.map((r, i) => ({ id: uid(), deal_type, bank, position: i + 1, title: r.title, optional: !!r.optional })));
   return templates.map((t) => ({ ...t }));
 }
+export { controlCall } from './control-demo.js';

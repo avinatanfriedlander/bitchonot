@@ -1,6 +1,7 @@
 // המסכים והאירועים של לוח הבטחונות.
 import * as L from './logic.js';
 import { DEAL_TYPES, BANKS } from './templates.js';
+import * as Control from './control.js';
 
 const DEMO = ['localhost', '127.0.0.1'].includes(location.hostname) && new URLSearchParams(location.search).has('demo');
 // קישור "שכחתי סיסמה" חוזר עם type=recovery בכתובת. קוראים את זה לפני שספריית הכניסה מנקה את הכתובת.
@@ -9,7 +10,7 @@ const db = await import(DEMO ? './demo-db.js' : './db.js');
 
 const S = {
   me: null, clients: [], items: [], reminders: [], templates: [],
-  sel: null, q: '', archive: false, view: 'board', live: 'ok', addOpen: false,
+  sel: null, q: '', archive: false, view: 'board', live: 'ok', addOpen: false, tab: 'docs', waiting: 0,
   rules: { type: DEAL_TYPES[0], bank: BANKS[0], rows: null, dirty: false },
 };
 const app = document.getElementById('app');
@@ -167,6 +168,7 @@ function renderShell() {
       <button class="btn primary" data-act="new-client">${I.plus}<span class="lbl-long">לקוח חדש</span><span class="lbl-short">חדש</span></button>
       <button class="avatar" data-act="menu" aria-label="תפריט" aria-haspopup="true">${esc(L.initials(S.me.display_name || S.me.email))}</button>
     </div>
+    <nav class="navtabs" aria-label="מסכים">${TABS.map(([t, label]) => `<button type="button" data-act="tab" data-id="${t}"${S.tab === t ? ' aria-current="page"' : ''}>${label}${t === 'waiting' ? `<b id="kcnt">${S.waiting || ''}</b>` : ''}</button>`).join('')}</nav>
   </header>
   <div id="view"></div>`;
   const q = document.getElementById('q');
@@ -174,9 +176,28 @@ function renderShell() {
   refresh();
 }
 
+const TABS = [['docs', 'בטחונות'], ['waiting', 'מחכה לך'], ['clients', 'הלקוחות'], ['system', 'מצב המערכת']];
+function setTab(t) {
+  S.tab = t;
+  document.querySelectorAll('.navtabs button').forEach((b) => (b.dataset.id === t ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')));
+  refresh();
+  window.scrollTo(0, 0);
+}
+function setWaiting(n) {
+  S.waiting = n;
+  const b = document.getElementById('kcnt');
+  if (b) b.textContent = n || '';
+}
+
 function refresh() {
   const view = document.getElementById('view');
   if (!view) return;
+  document.body.classList.toggle('tab-ctl', S.tab !== 'docs');
+  if (S.tab !== 'docs') {
+    view.innerHTML = '<section class="ctl" id="ctl" aria-label="לוח הבקרה"></section>';
+    return Control.show(document.getElementById('ctl'), S.tab);
+  }
+  Control.show(null);
   // שמירת מיקוד והקלדה, כדי שעדכון בלייב לא יקטע הקלדה
   const a = document.activeElement, key = a?.dataset?.key, val = a?.value, pos = a?.selectionStart;
   if (S.view === 'rules') view.innerHTML = rulesHtml();
@@ -192,7 +213,7 @@ function refresh() {
 }
 
 function renderRegions() {
-  if (S.view !== 'board') return;
+  if (S.view !== 'board' || S.tab !== 'docs' || !document.getElementById('stats')) return;
   const a = document.activeElement, key = a?.dataset?.key, val = a?.value, pos = a?.selectionStart;
   const st = L.statsFor(S.clients, S.items, S.reminders);
   document.getElementById('stats').innerHTML = `
@@ -436,9 +457,9 @@ function itemMenu(btn, item) {
 function mainMenu(btn) {
   popMenu(btn, [
     { html: `<div class="who">${esc(S.me.display_name || '')}<br><span class="ltr">${esc(S.me.email)}</span></div>` },
-    { label: S.archive ? 'לקוחות פעילים' : 'ארכיון', icon: I.archive, run: () => { S.archive = !S.archive; S.sel = null; S.view = 'board'; refresh(); } },
+    { label: S.archive ? 'לקוחות פעילים' : 'ארכיון', icon: I.archive, run: () => { S.archive = !S.archive; S.sel = null; S.view = 'board'; S.tab = 'docs'; renderShell(); } },
     { label: 'ייצוא לאקסל', icon: I.download, run: exportCsv },
-    { label: 'טבלת כללים', icon: I.gear, run: () => { S.view = 'rules'; S.rules.rows = null; refresh(); } },
+    { label: 'טבלת כללים', icon: I.gear, run: () => { S.view = 'rules'; S.rules.rows = null; S.tab = 'docs'; renderShell(); } },
     { label: 'יציאה', icon: I.out, run: async () => { await db.signOut(); location.reload(); } },
   ].map((e, n, arr) => e));
 }
@@ -465,6 +486,7 @@ app.addEventListener('click', (e) => {
   switch (b.dataset.act) {
     case 'new-client': return clientDialog();
     case 'menu': return mainMenu(b);
+    case 'tab': return setTab(id);
     case 'select': S.sel = id; S.addOpen = false; S.mobileOpen = true; renderRegions(); if (narrow()) document.getElementById('detail').scrollTop = 0; return;
     case 'back': S.mobileOpen = false; renderRegions(); return;
     case 'archive-view': S.archive = false; S.sel = null; return refresh();
@@ -608,8 +630,13 @@ async function boot() {
     if (!me?.role) return renderNoAccess(me?.email || s.user.email);
     S.me = me;
     await reload();
+    Control.mountControl(null, {
+      call: db.controlCall, toast, onCount: setWaiting,
+      goto: (t) => setTab(t),
+    });
     renderShell();
     db.subscribe(applyChange, onLive);
+    Control.load();
   } catch (e) {
     app.innerHTML = `<main class="login"><div class="box"><h1>אין חיבור</h1><p>${netError(e) ? 'אין חיבור לאינטרנט.' : 'לא הצלחנו לטעון את הלוח.'} נסו לרענן את הדף.</p><button class="btn primary" onclick="location.reload()">רענון</button></div></main>`;
   }

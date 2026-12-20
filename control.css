@@ -1,0 +1,91 @@
+/* לוח הבקרה בתוך אתר הבטחונות – באותה שפה עיצובית (צבעים, פונטים, כרטיסים) של לוח הבטחונות. */
+
+/* ===== לשוניות עליונות ===== */
+.navtabs { order: 5; flex: 1 1 100%; margin: 0 0 -10px; border-top: 1px solid var(--line); display: flex; gap: 2px; padding: 0 8px; overflow-x: auto; scrollbar-width: none; }
+.navtabs::-webkit-scrollbar { display: none; }
+.navtabs button { flex: 1 0 auto; min-height: 48px; padding: 0 14px; border: 0; background: none; font-family: var(--head); font-weight: 500; font-size: 16px; color: var(--muted); border-bottom: 3px solid transparent; white-space: nowrap; }
+.navtabs button[aria-current=page] { color: var(--purple); border-bottom-color: var(--orange); font-weight: 700; }
+.navtabs b { display: inline-block; min-width: 24px; padding: 0 7px; margin-inline-start: 6px; border-radius: 12px; background: var(--orange); color: #fff; font-size: 14px; font-family: var(--body); }
+.navtabs b:empty { display: none; }
+body.tab-ctl .top .search, body.tab-ctl .top [data-act=new-client] { display: none; }
+
+/* ===== אזור לוח הבקרה ===== */
+.ctl { max-width: 1100px; margin: 0 auto; padding: 16px 16px 64px; }
+.ctl h2, .k-dlg h2 { font-size: 20px; margin: 26px 0 10px; color: var(--navy); }
+.ctl h2 small, .k-dlg h2 small { font-family: var(--body); font-weight: 400; color: var(--muted); font-size: 15px; }
+.k-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; justify-content: space-between; margin-bottom: 6px; }
+.k-me { display: flex; border: 2px solid var(--purple); border-radius: 22px; overflow: hidden; background: #fff; }
+.k-me button { border: 0; background: none; padding: 6px 16px; min-height: 40px; font-weight: 700; color: var(--purple); }
+.k-me button[aria-pressed=true] { background: var(--purple); color: #fff; }
+.k-dot { display: inline-flex; align-items: center; gap: 6px; font-size: 15px; color: var(--muted); background: none; border: 0; padding: 6px; min-height: 40px; }
+.k-dot i { width: 12px; height: 12px; border-radius: 50%; background: #9aa0c4; display: inline-block; }
+.k-dot.ok i { background: var(--ok); } .k-dot.bad i { background: var(--danger); }
+.k-hello { font-family: var(--head); font-size: 28px; font-weight: 700; color: var(--purple); line-height: 1.15; margin: 8px 0 4px; }
+.k-sub { color: var(--muted); margin: 0 0 8px; }
+.k-card { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 14px 16px; margin: 10px 0; }
+.k-card.k-pick { cursor: pointer; }
+.k-card.k-pick:hover { border-color: var(--purple); }
+.k-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.k-name { font-family: var(--head); font-weight: 700; font-size: 18px; color: var(--navy); }
+.k-link { border: 0; background: none; padding: 0; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 4px; }
+.k-tag { font-size: 14px; border-radius: 12px; padding: 2px 10px; background: var(--soft); color: var(--navy); }
+.k-tag.hot { background: var(--orange); color: #fff; } .k-tag.late { background: var(--danger); color: #fff; }
+.k-note { color: var(--muted); margin: 6px 0 0; white-space: pre-wrap; }
+.k-text { margin: 8px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.k-btn { border: 0; border-radius: 12px; padding: 9px 16px; min-height: 44px; font-weight: 700; background: var(--orange); color: #fff; }
+.k-btn.alt { background: var(--soft); color: var(--navy); }
+.k-btn.pur { background: var(--purple); color: #fff; }
+.k-btn:disabled { opacity: .6; }
+label.k-btn { display: inline-flex; align-items: center; cursor: pointer; }
+.k-empty { padding: 16px; border: 2px dashed var(--line); border-radius: var(--radius); color: var(--muted); background: #fff; }
+.k-err { padding: 14px; border-radius: 12px; background: #FCEBEB; color: var(--danger); font-weight: 600; margin: 10px 0; }
+.k-info { background: var(--soft); border-radius: 12px; padding: 10px 14px; color: var(--muted); font-size: 15px; }
+.k-req { font-size: 15px; border-top: 1px solid var(--line); padding: 8px 0; }
+.k-task { border: 2px solid var(--orange); background: #FFF8F2; }
+.k-task h2 { margin: 0 0 8px; }
+.k-task .k-row input { flex: 1 1 200px; }
+.ctl input, .ctl select, .ctl textarea, .k-dlg input, .k-dlg select, .k-dlg textarea { border: 1px solid var(--line); border-radius: 12px; padding: 9px 12px; min-height: 44px; font-size: 16px; background: #fff; }
+.ctl textarea, .k-dlg textarea { width: 100%; min-height: 70px; }
+.k-late-edit { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; align-items: center; }
+.k-shot { display: flex; gap: 10px; align-items: center; margin-top: 8px; padding: 8px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+.k-shot img { max-height: 90px; max-width: 140px; border-radius: 8px; border: 1px solid var(--line); }
+.k-hide { border: 0; background: var(--soft); color: var(--muted); border-radius: 10px; padding: 4px 12px; min-height: 36px; font-size: 14px; font-weight: 700; margin-inline-start: auto; }
+.k-hide:hover { color: var(--navy); }
+.ctl details summary, .k-dlg details summary { cursor: pointer; color: var(--purple); font-weight: 700; min-height: 32px; }
+.k-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin: 12px 0; }
+.k-kpi { background: #fff; border: 1px solid var(--line); box-shadow: var(--shadow); border-radius: var(--radius); padding: 12px 14px; color: var(--muted); }
+.k-kpi b { display: block; font-family: var(--head); font-size: 32px; line-height: 1.1; color: var(--purple); }
+.k-kpi.hot b { color: var(--orange); }
+.k-stages { display: grid; gap: 6px; background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 8px; }
+.k-stage { display: grid; grid-template-columns: minmax(0, 15em) minmax(0, 1fr) 3em; gap: 10px; align-items: center; border: 0; background: none; padding: 6px; border-radius: 8px; text-align: start; min-height: 40px; }
+.k-stage:hover, .k-stage[aria-pressed=true] { background: var(--soft); }
+.k-stage span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.k-bar { height: 12px; border-radius: 6px; background: var(--bar); }
+.k-stage b { text-align: end; }
+.k-filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
+.k-filters input { flex: 1 1 220px; }
+.k-chk { display: flex; gap: 6px; align-items: center; white-space: nowrap; }
+.k-mtg .k-sum { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.k-mtg a { display: inline-flex; align-items: center; min-height: 44px; margin-top: 6px; color: var(--purple); font-weight: 700; text-underline-offset: 4px; }
+.k-mtg .k-file { margin: 6px 0 0; color: var(--muted); overflow-wrap: anywhere; }
+
+/* ===== חלון לקוח ===== */
+.k-dlg-wrap { border: 0; border-radius: 18px; padding: 0; width: min(720px, 96vw); max-height: 92vh; background: var(--bg); color: var(--navy); }
+.k-dlg-wrap::backdrop { background: rgba(20, 22, 58, .55); }
+.k-dlg { padding: 18px 20px 22px; }
+.k-dlg h3 { font-size: 24px; margin: 0 48px 8px 0; line-height: 1.15; color: var(--purple); }
+.k-x { position: absolute; top: 10px; left: 10px; width: 44px; height: 44px; border-radius: 50%; border: 0; background: var(--soft); font-size: 22px; }
+.k-dlg dl { display: grid; grid-template-columns: minmax(0, 10em) minmax(0, 1fr); gap: 6px 12px; margin: 12px 0; }
+.k-dlg dt { color: var(--muted); } .k-dlg dd { margin: 0; white-space: pre-wrap; }
+.k-form { display: grid; grid-template-columns: minmax(0, 9em) minmax(0, 1fr); gap: 8px 12px; align-items: center; }
+.k-form label { color: var(--muted); }
+.k-form select, .k-form input, .k-form textarea { width: 100%; }
+.k-acts { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; }
+.k-acts button { min-height: 48px; border: 2px solid var(--purple); background: #fff; border-radius: 12px; color: var(--purple); font-weight: 700; }
+
+@media (max-width: 600px) {
+  .k-hello { font-size: 24px; }
+  .k-stage { grid-template-columns: minmax(0, 10em) minmax(0, 1fr) 2.5em; font-size: 15px; }
+  .k-dlg dl, .k-form { grid-template-columns: minmax(0, 1fr); }
+  .k-dlg dt { margin-top: 6px; }
+}

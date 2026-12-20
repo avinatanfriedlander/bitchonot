@@ -1,7 +1,7 @@
 // כל הגישה ל-Supabase: כניסה, קריאה, כתיבה ועדכון בלייב.
 // כל פונקציה זורקת שגיאה כשהפעולה נכשלת; ui.js מציג הודעה.
 import { createClient as createSupabase } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm';
-import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
+import { SUPABASE_URL, SUPABASE_KEY, CONTROL_URL } from './config.js';
 import { fetchAllPages } from './logic.js';
 
 const sb = createSupabase(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
@@ -70,4 +70,24 @@ export const cancelReminder = (id) => one(sb.from('reminders').update({ status: 
 export async function saveTemplates(deal_type, bank, rows) {
   must(await sb.rpc('save_templates', { p_deal_type: deal_type, p_bank: bank, p_rows: rows.map((r) => ({ title: r.title, optional: !!r.optional })) }));
   return must(await sb.from('doc_templates').select('*').order('position'));
+}
+
+// לוח הבקרה: בקשה לשער בגוגל עם כרטיס הכניסה. כרטיס שפג – מרעננים ומנסים שוב פעם אחת.
+export async function controlCall(fn, args = []) {
+  if (!CONTROL_URL) throw new Error('לוח הבקרה עוד לא מחובר לאתר.');
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const s = attempt ? must(await sb.auth.refreshSession()).session : await session();
+    if (!s) throw new Error('צריך להתחבר מחדש לאתר.');
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), 45000);
+    let j;
+    try {
+      const res = await fetch(CONTROL_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ token: s.access_token, fn, args }), signal: ctrl.signal });
+      j = await res.json();
+    } catch (e) {
+      throw new Error(e.name === 'AbortError' ? 'הגיליון לא ענה בזמן.' : 'אין חיבור לגיליון.');
+    } finally { clearTimeout(t); }
+    if (j.ok) return j.data;
+    if (j.code !== 'auth' || attempt) throw new Error(j.error || 'משהו השתבש.');
+  }
 }

@@ -2,3 +2,4 @@
 bridge/bridge.state.json
 .superpowers/
 node_modules/
+gateway/build/
