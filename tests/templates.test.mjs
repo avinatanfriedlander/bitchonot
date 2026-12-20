@@ -6,10 +6,26 @@ const seed = buildTemplateSeed();
 const list = (type, bank) => seed.filter((r) => r.deal_type === type && r.bank === bank);
 const titles = (type, bank) => list(type, bank).map((r) => r.title);
 
-test('there are 24 combinations of 4 deal types × 6 banks', () => {
-  assert.equal(DEAL_TYPES.length, 4);
+test('there are 36 combinations of 6 deal types × 6 banks', () => {
+  assert.equal(DEAL_TYPES.length, 6);
   assert.equal(BANKS.length, 6);
-  assert.equal(new Set(seed.map((r) => `${r.deal_type}|${r.bank}`)).size, 24);
+  assert.equal(new Set(seed.map((r) => `${r.deal_type}|${r.bank}`)).size, 36);
+});
+
+test('land / self-build: RMI rights and building permit, no eligibility certificate', () => {
+  const t = titles('קרקע / בנייה עצמית', 'לאומי');
+  assert.ok(t.includes('אישור זכויות / הסכם חכירה רמ״י'));
+  assert.ok(t.includes('היתר בנייה ותוכנית הגשה'));
+  assert.ok(!t.includes('הזמנת תעודת זכאות'));
+  assert.ok(!t.includes('ביטוח מבנה לפי ערך כינון'));
+});
+
+test('all-purpose loan: building insurance and renovation quote, no purchase tax', () => {
+  const t = titles('הלוואה לכל מטרה', 'הפועלים');
+  assert.ok(t.includes('ביטוח מבנה לפי ערך כינון'));
+  assert.ok(t.includes('חוזה שיפוץ / הצעת מחיר חתומה'));
+  assert.ok(!t.includes('דיווח מס רכישה'));
+  assert.ok(!t.includes('כתב התחייבות / התחייבות לרישום משכנתא'));
 });
 
 test('Leumi second-hand: standing-order date replaces debit authorization, no single-apartment affidavit', () => {

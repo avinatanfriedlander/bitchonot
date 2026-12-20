@@ -438,7 +438,7 @@ function mainMenu(btn) {
     { html: `<div class="who">${esc(S.me.display_name || '')}<br><span class="ltr">${esc(S.me.email)}</span></div>` },
     { label: S.archive ? 'לקוחות פעילים' : 'ארכיון', icon: I.archive, run: () => { S.archive = !S.archive; S.sel = null; S.view = 'board'; refresh(); } },
     { label: 'ייצוא לאקסל', icon: I.download, run: exportCsv },
-    ...(isAdmin() ? [{ label: 'טבלת כללים', icon: I.gear, run: () => { S.view = 'rules'; S.rules.rows = null; refresh(); } }] : []),
+    { label: 'טבלת כללים', icon: I.gear, run: () => { S.view = 'rules'; S.rules.rows = null; refresh(); } },
     { label: 'יציאה', icon: I.out, run: async () => { await db.signOut(); location.reload(); } },
   ].map((e, n, arr) => e));
 }
