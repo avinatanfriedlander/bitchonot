@@ -171,7 +171,7 @@ dialog.dlg::backdrop { background: rgba(45, 54, 131, .35); }
 @media (max-width: 899px) {
   body.detail-open { overflow: hidden; }
   /* align-self: stretch – בלי זה ה-start של המחשב מגדיל את החלון לגובה כל הרשימה, ואז אי אפשר לגלול */
-  body.detail-open .detail { display: block; position: fixed; inset: 0; align-self: stretch; z-index: 30; border-radius: 0; overflow-y: auto; overscroll-behavior: contain; padding: 14px 16px 40px; outline: 0; }
+  body.detail-open .detail { display: block; position: fixed; inset: 0; align-self: stretch; height: 100vh; height: 100dvh; z-index: 30; border-radius: 0; overflow-y: auto; overscroll-behavior: contain; padding: 14px 16px 40px; outline: 0; }
   body.detail-open .back { display: inline-flex; }
   .ring { width: 88px; height: 88px; }
   .ring b { font-size: 22px; }
