@@ -376,11 +376,13 @@ function clientDialog(c) {
     const deal = f.querySelector('[name=deal_type]:checked')?.value, bank = f.querySelector('[name=bank]:checked')?.value;
     if (!deal || !bank) return 'צריך לבחור סוג עסקה ובנק.';
     const id = await db.createClient({ name, deal_type: deal, bank, lawyer: f.lawyer.value, notes: f.notes.value });
-    if (due_date) await db.updateClient(id, { due_date });
+    // הלקוח כבר נוצר. אם רק התאריך לא נשמר – לא משאירים את החלון פתוח (לחיצה נוספת הייתה יוצרת לקוח כפול).
+    let dueFailed = false;
+    if (due_date) { try { await db.updateClient(id, { due_date }); } catch { dueFailed = true; } }
     await reload();
     S.sel = id; S.archive = false; S.mobileOpen = true; S.addOpen = false;
     renderRegions();
-    toast('הלקוח נוסף, ורשימת המסמכים מוכנה');
+    toast(dueFailed ? 'הלקוח נוסף, אבל תאריך הביצוע לא נשמר. אפשר להוסיף אותו בעריכת הפרטים.' : 'הלקוח נוסף, ורשימת המסמכים מוכנה');
   });
 }
 

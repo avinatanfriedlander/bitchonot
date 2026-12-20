@@ -45,11 +45,13 @@ function authUser_(token) {
   if (r.getResponseCode() !== 200) throw apiError_('auth', 'צריך להתחבר מחדש לאתר.');
   var u = JSON.parse(r.getContentText()) || {};
   if (!u.id) throw apiError_('auth', 'צריך להתחבר מחדש לאתר.');
-  var m = UrlFetchApp.fetch(SUPA_URL + '/rest/v1/members?select=name&user_id=eq.' + encodeURIComponent(u.id), opt);
-  var rows = m.getResponseCode() === 200 ? JSON.parse(m.getContentText()) : [];
-  if (!rows || rows.length !== 1) throw apiError_('auth', 'אין לך גישה ללוח הבקרה.');
+  var m = UrlFetchApp.fetch(SUPA_URL + '/rest/v1/members?select=user_id&user_id=eq.' + encodeURIComponent(u.id), opt);
+  if (m.getResponseCode() !== 200) throw apiError_('err', 'לא הצלחתי לבדוק את ההרשאה שלך. נסה שוב בעוד רגע.');
+  var rows = JSON.parse(m.getContentText());
+  // 'forbidden' = דחייה קבועה: האתר לא מנסה שוב ולא מרענן את הכניסה.
+  if (!rows || rows.length !== 1) throw apiError_('forbidden', 'אין לך גישה ללוח הבקרה.');
   var name = nameForEmail_(String(u.email || '').toLowerCase().trim());
-  if (!name) throw apiError_('auth', 'המייל שלך לא רשום בלוח הבקרה. בקש מאבינתן להוסיף אותו ללשונית "לוח - משתמשים".');
+  if (!name) throw apiError_('forbidden', 'המייל שלך לא רשום בלוח הבקרה. בקש מאבינתן להוסיף אותו ללשונית "לוח - משתמשים".');
   cache.put(key, name, 600);
   return name;
 }

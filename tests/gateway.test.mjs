@@ -6,12 +6,12 @@ import vm from 'node:vm';
 
 const SRC = readFileSync(new URL('../gateway/Api.js', import.meta.url), 'utf8');
 
-function gateway({ authCode = 200, user = { id: 'u1', email: 'refael@friedlanderm.com' }, members = [{ name: 'רפאל' }] } = {}) {
+function gateway({ authCode = 200, user = { id: 'u1', email: 'staff2@example.test' }, members = [{ user_id: 'u1' }], membersCode = 200 } = {}) {
   const calls = { fetch: [], fns: [] };
   const store = new Map();
   const ctx = {
     T: { users: 'לוח - משתמשים' },
-    ss_: () => ({ getSheetByName: () => ({ getLastRow: () => 3, getRange: () => ({ getValues: () => [['office@friedlanderm.com', 'אבינתן'], ['Refael@friedlanderm.com ', 'רפאל']] }) }) }),
+    ss_: () => ({ getSheetByName: () => ({ getLastRow: () => 3, getRange: () => ({ getValues: () => [['staff1@example.test', 'אבינתן'], ['Staff2@example.test ', 'רפאל']] }) }) }),
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: (s) => ({ body: s, setMimeType() { return this; } }) },
     CacheService: { getScriptCache: () => ({ get: (k) => store.get(k) ?? null, put: (k, v) => store.set(k, v) }) },
     Utilities: {
@@ -23,7 +23,11 @@ function gateway({ authCode = 200, user = { id: 'u1', email: 'refael@friedlander
       fetch: (url, opt) => {
         calls.fetch.push({ url, auth: opt.headers.Authorization });
         if (url.includes('/auth/v1/user')) return { getResponseCode: () => authCode, getContentText: () => JSON.stringify(user) };
-        return { getResponseCode: () => 200, getContentText: () => JSON.stringify(members) };
+        // כמו Supabase האמיתי: בקשה לעמודה שלא קיימת בטבלת members מחזירה 400.
+        const sel = (url.match(/[?&]select=([^&]*)/) || [])[1] || '*';
+        const cols = ['email', 'display_name', 'role', 'user_id', '*'];
+        if (sel.split(',').some((c) => !cols.includes(c))) return { getResponseCode: () => 400, getContentText: () => '{"message":"column does not exist"}' };
+        return { getResponseCode: () => membersCode, getContentText: () => JSON.stringify(members) };
       },
     },
   };
@@ -53,14 +57,14 @@ test('rejects bad token', () => {
 test('rejects non-member (signed up with a listed email but not bound in members)', () => {
   const g = gateway({ members: [] });
   const r = g.post({ token: TOKEN, fn: 'getData' });
-  assert.equal(r.ok, false); assert.equal(r.code, 'auth');
+  assert.equal(r.ok, false); assert.equal(r.code, 'forbidden');
   assert.ok(g.calls.fetch[1].url.includes('user_id=eq.u1'));
   assert.equal(g.calls.fns.length, 0);
 });
 
 test('rejects email not in users tab', () => {
   const r = gateway({ user: { id: 'u9', email: 'someone@gmail.com' } }).post({ token: TOKEN, fn: 'getData' });
-  assert.equal(r.ok, false); assert.equal(r.code, 'auth');
+  assert.equal(r.ok, false); assert.equal(r.code, 'forbidden');
 });
 
 test('rejects unknown fn', () => {
@@ -99,4 +103,15 @@ test('user is cleared after each request', () => {
   const g = gateway();
   g.post({ token: TOKEN, fn: 'getData' });
   assert.equal(g.ctx.API_USER_, '');
+});
+
+test('member check asks only for columns that exist (a real member gets in)', () => {
+  const g = gateway();
+  const r = g.post({ token: TOKEN, fn: 'getData' });
+  assert.equal(r.ok, true, r.error);
+});
+
+test('members lookup failure is a server error, not a missing membership', () => {
+  const r = gateway({ membersCode: 500 }).post({ token: TOKEN, fn: 'getData' });
+  assert.equal(r.ok, false); assert.equal(r.code, 'err');
 });
