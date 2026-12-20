@@ -42,7 +42,7 @@ function toast(msg, error = false) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { t.className = ''; }, error ? 5000 : 2600);
 }
-const netError = (e) => !navigator.onLine || /fetch|network|Failed to fetch|NetworkError/i.test(String(e?.message || e));
+const netError = (e) => !navigator.onLine || /fetch|network|Failed to fetch|NetworkError|Load failed/i.test(String(e?.message || e));
 const failMsg = (e) => (netError(e) ? 'השינוי לא נשמר – אין חיבור' : 'השינוי לא נשמר. נסו שוב.');
 
 const itemsOf = (cid) => S.items.filter((i) => i.client_id === cid).sort((a, b) => a.position - b.position);
@@ -77,7 +77,7 @@ function renderForgot(note = '', error = '') {
     if (!email.includes('@')) return renderForgot('', 'צריך מייל תקין.');
     form.querySelector('button[type=submit]').disabled = true;
     try { await db.resetPassword(email); renderForgot('שלחנו קישור למייל. פתחו אותו במכשיר הזה, ובחרו סיסמה חדשה.'); }
-    catch (err) { renderForgot('', /rate limit|seconds/i.test(String(err?.message)) ? 'כבר נשלח קישור לפני רגע. חכו דקה ונסו שוב.' : netError(err) ? 'אין חיבור לאינטרנט. נסו שוב.' : 'לא הצלחנו לשלוח את הקישור. נסו שוב.'); }
+    catch (err) { renderForgot('', /rate limit|seconds/i.test(String(err?.message)) ? 'כבר נשלח קישור לפני רגע. חכו דקה ונסו שוב.' : netError(err) ? 'אין חיבור לאינטרנט. נסו שוב.' : 'לא הצלחנו לשלוח קישור למייל הזה. בקשו מאבינתן לאפס לכם את הסיסמה.'); }
   };
 }
 
@@ -270,7 +270,7 @@ function itemHtml(i) {
   const rems = S.reminders.filter((r) => r.item_id === i.id && r.status !== 'cancelled');
   const open = rems.filter((r) => r.status === 'pending' || r.status === 'queued');
   const past = rems.filter((r) => r.status === 'sent' || r.status === 'failed').slice(-1);
-  const sub = [i.done && i.done_by ? L.formatWho(L.firstName(i.done_by), i.done_at) : '', i.note ? esc(i.note) : ''].filter(Boolean);
+  const sub = [i.done && i.done_by ? esc(L.formatWho(L.firstName(i.done_by), i.done_at)) : '', i.note ? esc(i.note) : ''].filter(Boolean);
   const tags = [i.optional ? '<span class="tag">לפי הצורך</span>' : '', i.manual ? '<span class="tag">ידני</span>' : '',
     ...past.map((r) => `<span class="tag rem ${r.status}">${esc(L.reminderLabel(r))}</span>`)].filter(Boolean);
   return `<li class="item${i.done ? ' done' : ''}" data-id="${i.id}">
@@ -279,7 +279,9 @@ function itemHtml(i) {
       ${sub.length ? `<div class="isub">${sub.join(' · ')}</div>` : ''}
       ${tags.length ? `<div class="itags">${tags.join('')}</div>` : ''}</div>
     <div class="iside">
-      ${open.map((r) => `<button class="tag rem" data-act="cancel-rem" data-id="${r.id}" title="לחצו כדי לבטל">${I.bell}${esc(L.reminderLabel(r))}</button>`).join('')}
+      ${open.map((r) => r.status === 'pending'
+        ? `<button class="tag rem" data-act="cancel-rem" data-id="${r.id}" title="לחצו כדי לבטל">${I.bell}${esc(L.reminderLabel(r))}</button>`
+        : `<span class="tag rem" title="כבר בתור הוואטסאפ, אי אפשר לבטל">${I.bell}${esc(L.reminderLabel(r))} · בתור</span>`).join('')}
       ${open.length ? '' : `<button class="bell" data-act="remind" data-id="${i.id}" aria-label="תזכורת: ${esc(i.title)}">${I.bell}<span class="lbl">תזכורת</span></button>`}
       <button class="more" data-act="item-menu" data-id="${i.id}" aria-label="עוד פעולות: ${esc(i.title)}">${I.more}</button>
     </div>

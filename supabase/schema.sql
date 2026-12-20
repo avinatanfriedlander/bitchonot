@@ -219,3 +219,44 @@ revoke execute on function public.is_member(), public.is_admin() from public, an
 grant execute on function public.is_member(), public.is_admin() to authenticated;
 revoke execute on function public.bridge_claim(text), public.bridge_queued(text), public.bridge_report(text, uuid, text, text) from public, authenticated;
 grant execute on function public.bridge_claim(text), public.bridge_queued(text), public.bridge_report(text, uuid, text, text) to anon;
+
+-- ===== מיגרציה bind_members_to_user_id_and_column_grants (20.12.2026, אחרי בדיקת קוד) =====
+-- גישה לפי מזהה המשתמש (auth.uid) ולא לפי מייל: מי שנרשם עם מייל של איש צוות לא מקבל גישה.
+-- איש צוות חדש: מוסיפים שורה ל-members, ואחרי שנרשם מקשרים: update members set user_id = <id> where email = ...
+alter table public.members add column user_id uuid unique references auth.users (id) on delete set null;
+create or replace function public.is_member() returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.members where user_id = auth.uid());
+$$;
+create or replace function public.is_admin() returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.members where user_id = auth.uid() and role = 'admin');
+$$;
+create or replace function public.items_stamp_done() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.done is distinct from old.done then
+    if new.done then
+      new.done_at := now();
+      new.done_by := coalesce((select display_name from public.members where user_id = auth.uid()), 'לא ידוע');
+    else
+      new.done_at := null;
+      new.done_by := null;
+    end if;
+  else
+    new.done_at := old.done_at;
+    new.done_by := old.done_by;
+  end if;
+  return new;
+end;
+$$;
+revoke update on public.items from authenticated, anon;
+grant update (done, removed, note) on public.items to authenticated;
+revoke update on public.clients from authenticated, anon;
+grant update (name, deal_type, bank, lawyer, notes, archived) on public.clients to authenticated;
+revoke update on public.reminders from authenticated, anon;
+grant update (status) on public.reminders to authenticated;
+drop policy reminders_update on public.reminders;
+create policy reminders_update on public.reminders for update to authenticated
+  using (public.is_member() and status = 'pending')
+  with check (public.is_member() and status = 'cancelled');

@@ -94,16 +94,19 @@ try {
       Write-Output "אין שם צ'אט לנמען '$($r.recipient)' ב-bridge.config.json. התזכורת ממתינה."
       continue
     }
+    $tmp = $null; $reported = $false
     try {
       do { $f = New-QueueFile $r $chat $now $offset; $offset++ } while (Test-Path -LiteralPath (Join-Path $queue $f.name))
+      # קודם רושמים בשרת, ורק אחר כך כותבים קובץ: כך אף תזכורת לא נכתבת לתור פעמיים
+      Send-Report $r.id 'queued' $f.name
+      $reported = $true
       $tmp = Join-Path $queue ($f.name + '.tmp')
       [IO.File]::WriteAllText($tmp, $f.content, $utf8)
       Move-Item -LiteralPath $tmp -Destination (Join-Path $queue $f.name)
-      Send-Report $r.id 'queued' $f.name
       Write-Output "נכנסה לתור: $($f.name)"
     } catch {
       if ($tmp -and (Test-Path -LiteralPath $tmp)) { Remove-Item -LiteralPath $tmp -Force }
-      Send-Report $r.id 'pending' $null
+      if ($reported) { try { Send-Report $r.id 'pending' $null } catch { } }
       Write-Output "לא הצלחתי לכתוב לתור ($($_.Exception.Message)). התזכורת תנסה שוב בסבב הבא."
     }
   }

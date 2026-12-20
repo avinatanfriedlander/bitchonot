@@ -2,6 +2,7 @@
 // כל פונקציה זורקת שגיאה כשהפעולה נכשלת; ui.js מציג הודעה.
 import { createClient as createSupabase } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm';
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
+import { fetchAllPages } from './logic.js';
 
 const sb = createSupabase(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
 
@@ -22,18 +23,17 @@ export function onAuthChange(cb) { return sb.auth.onAuthStateChange((_e, s) => c
 export async function currentMember() {
   const s = await session();
   if (!s) return null;
-  const rows = must(await sb.from('members').select('email, display_name, role').eq('email', s.user.email.toLowerCase()));
+  const rows = must(await sb.from('members').select('email, display_name, role').eq('user_id', s.user.id));
   return rows[0] || { email: s.user.email, display_name: '', role: null };
 }
 
 export async function loadAll() {
+  // בעמודים: השרת מחזיר עד 1000 שורות בכל בקשה, ובלי זה פריטים היו נעלמים בשקט
+  const all = (table, col) => fetchAllPages(async (a, b) => must(await sb.from(table).select('*').order(col).order('id').range(a, b)));
   const [clients, items, reminders, templates] = await Promise.all([
-    sb.from('clients').select('*').order('created_at'),
-    sb.from('items').select('*').order('position'),
-    sb.from('reminders').select('*').order('send_at'),
-    sb.from('doc_templates').select('*').order('position'),
+    all('clients', 'created_at'), all('items', 'position'), all('reminders', 'send_at'), all('doc_templates', 'position'),
   ]);
-  return { clients: must(clients), items: must(items), reminders: must(reminders), templates: must(templates) };
+  return { clients, items, reminders, templates };
 }
 
 export function subscribe(onChange, onStatus) {

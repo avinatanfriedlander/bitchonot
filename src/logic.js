@@ -97,3 +97,13 @@ export function statsFor(clients, items, reminders, now = new Date()) {
 
 export function firstName(name) { return String(name || '').trim().split(/\s+/)[0] || ''; }
 export function initials(name) { return String(name || '').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join(''); }
+
+// טעינה בעמודים: השרת מחזיר עד 1000 שורות בכל פעם
+export async function fetchAllPages(fetchPage, size = 1000) {
+  const all = [];
+  for (let from = 0; ; from += size) {
+    const page = await fetchPage(from, from + size - 1);
+    all.push(...page);
+    if (page.length < size) return all;
+  }
+}
