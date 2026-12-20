@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  progress, buildChecklist, sortClients, matchesSearch,
+  progress, buildChecklist, sortClients, matchesSearch, dueState,
   defaultReminderText, toCsv, formatWho,
 } from '../src/logic.js';
 
@@ -52,13 +52,13 @@ test('defaultReminderText', () => {
 
 test('toCsv starts with BOM and escapes quotes', () => {
   const csv = toCsv(
-    [{ id: '1', name: 'משפחת "כהן"', deal_type: 'יד שנייה', bank: 'לאומי', lawyer: '' }],
+    [{ id: '1', name: 'משפחת "כהן"', deal_type: 'יד שנייה', bank: 'לאומי', lawyer: '', due_date: '2026-12-22' }],
     { 1: [{ title: 'שמאות', done: false, removed: false }, { title: 'ביטוח חיים', done: true, removed: false }] },
   );
   assert.ok(csv.startsWith('﻿'));
   const [header, row] = csv.slice(1).split('\r\n');
-  assert.equal(header, '"שם לקוח","סוג עסקה","בנק","עורך דין","אחוז","מסמכים חסרים"');
-  assert.equal(row, '"משפחת ""כהן""","יד שנייה","לאומי","","50%","שמאות"');
+  assert.equal(header, '"שם לקוח","סוג עסקה","בנק","עורך דין","תאריך ביצוע","אחוז","מסמכים חסרים"');
+  assert.equal(row, '"משפחת ""כהן""","יד שנייה","לאומי","","22.12.26","50%","שמאות"');
 });
 
 test('formatWho uses Israel time', () => {
@@ -100,4 +100,35 @@ test('initials and firstName', () => {
   assert.equal(initials('אבינתן פרידלנדר'), 'אפ');
   assert.equal(initials('רפאל'), 'ר');
   assert.equal(firstName('אבינתן פרידלנדר'), 'אבינתן');
+});
+
+// ===== מיון לפי תאריך ביצוע והתקדמות (בקשת אבינתן 20.12.2026) =====
+const sc = [
+  { id: 'a', name: 'א', due_date: '2026-12-30' },
+  { id: 'b', name: 'ב', due_date: null },
+  { id: 'c', name: 'ג', due_date: '2026-12-22' },
+  { id: 'd', name: 'ד', due_date: '2026-12-22' },
+];
+const sp = { a: { percent: 80, complete: false }, b: { percent: 20, complete: false }, c: { percent: 100, complete: true }, d: { percent: 50, complete: false } };
+
+test('sort by due puts earliest first and empty last', () => {
+  assert.deepEqual(sortClients(sc, sp, 'due').map((c) => c.id), ['c', 'd', 'a', 'b']);
+});
+test('sort by progress desc', () => {
+  assert.deepEqual(sortClients(sc, sp, 'progress-desc').map((c) => c.id), ['c', 'a', 'd', 'b']);
+});
+test('sort by progress asc', () => {
+  assert.deepEqual(sortClients(sc, sp, 'progress-asc').map((c) => c.id), ['b', 'd', 'a', 'c']);
+});
+test('default mode unchanged (lowest first, completed last)', () => {
+  assert.deepEqual(sortClients(sc, sp).map((c) => c.id), ['b', 'd', 'a', 'c']);
+  assert.deepEqual(sortClients(sc, sp, 'default').map((c) => c.id), ['b', 'd', 'a', 'c']);
+});
+test('dueState: overdue / soon / later', () => {
+  const today = new Date(2026, 11, 20);
+  assert.equal(dueState('2026-12-19', today), 'late');
+  assert.equal(dueState('2026-12-20', today), 'soon');
+  assert.equal(dueState('2026-12-23', today), 'soon');
+  assert.equal(dueState('2027-01-10', today), 'later');
+  assert.equal(dueState(null, today), '');
 });

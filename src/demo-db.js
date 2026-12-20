@@ -21,10 +21,13 @@ function seedClient(name, deal_type, bank, lawyer, pct, archived = false) {
   return id;
 }
 
+const dayOff = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
 const levi = seedClient('משפחת לוי', 'יד שנייה', 'מזרחי טפחות', 'דנה כהן', 72);
 seedClient('משפחת כהן', 'דירה מקבלן', 'הפועלים', 'יוסי בר', 85);
+clients[0].due_date = dayOff(10); clients[1].due_date = dayOff(-2);
 seedClient('משפחת אברהם', 'מחיר למשתכן', 'לאומי', 'נועה גל', 100);
 seedClient('משפחת ישראלי', 'יד שנייה – נכס לא רשום', 'דיסקונט', 'רון לוי', 45);
+clients[3].due_date = dayOff(2);
 seedClient('משפחת פרץ', 'יד שנייה', 'הבינלאומי', 'ענבר רז', 90);
 seedClient('משפחת בן דוד', 'מחיר למשתכן', 'הפועלים', 'עידן שגב', 60);
 const leviItems = items.filter((i) => i.client_id === levi);

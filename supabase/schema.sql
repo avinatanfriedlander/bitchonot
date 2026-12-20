@@ -488,3 +488,8 @@ insert into public.doc_templates (deal_type, bank, position, title, optional) va
 ('הלוואה לכל מטרה', 'מרכנתיל', 10, 'נסח טאבו עדכני', false),
 ('הלוואה לכל מטרה', 'מרכנתיל', 11, 'חוזה שיפוץ / הצעת מחיר חתומה', false),
 ('הלוואה לכל מטרה', 'מרכנתיל', 12, 'דוחות עיון רוכשים (הבנק מוציא ללקוחות)', false);
+
+-- ===== מיגרציה: client_due_date (20.12.2026) =====
+-- תאריך ביצוע לכל לקוח (לא חובה), למיון "הדחוף קודם". חברי הצוות יכולים לעדכן אותו.
+alter table public.clients add column if not exists due_date date;
+grant update (due_date) on public.clients to authenticated;

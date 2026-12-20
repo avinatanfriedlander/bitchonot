@@ -14,16 +14,39 @@ export function buildChecklist(templateRows) {
     .map((r) => ({ title: r.title, optional: !!r.optional, manual: false, removed: false, done: false, position: r.position }));
 }
 
-export function sortClients(clients, progressById) {
+// mode: 'default' (הכי פחות מתקדם קודם, גמורים בסוף) · 'due' (תאריך ביצוע קרוב קודם, בלי תאריך בסוף)
+// · 'progress-desc' (מהגבוה לנמוך) · 'progress-asc' (מהנמוך לגבוה). שוויון – לפי שם.
+export const SORTS = [['default', 'ברירת מחדל'], ['due', 'תאריך ביצוע – הדחוף קודם'], ['progress-desc', 'התקדמות – מהגבוה לנמוך'], ['progress-asc', 'התקדמות – מהנמוך לגבוה']];
+export function sortClients(clients, progressById, mode = 'default') {
   const key = (c) => progressById[c.id] || { percent: null, complete: false };
+  const pct = (c) => key(c).percent ?? 0;
+  const byName = (a, b) => String(a.name).localeCompare(String(b.name), 'he');
   return [...clients].sort((a, b) => {
+    if (mode === 'due') {
+      const da = a.due_date || '', db = b.due_date || '';
+      if (da !== db) return !da ? 1 : !db ? -1 : da < db ? -1 : 1;
+      return byName(a, b);
+    }
+    if (mode === 'progress-desc' || mode === 'progress-asc') {
+      const d = mode === 'progress-desc' ? pct(b) - pct(a) : pct(a) - pct(b);
+      return d || byName(a, b);
+    }
     const pa = key(a), pb = key(b);
     if (pa.complete !== pb.complete) return pa.complete ? 1 : -1;
-    const va = pa.percent ?? 0, vb = pb.percent ?? 0;
-    if (va !== vb) return va - vb;
-    return String(a.name).localeCompare(String(b.name), 'he');
+    if (pct(a) !== pct(b)) return pct(a) - pct(b);
+    return byName(a, b);
   });
 }
+
+// מצב תאריך הביצוע: עבר ('late'), בשלושת הימים הקרובים ('soon'), אחר כך ('later'), או בלי תאריך ('').
+export function dueState(due, today = new Date()) {
+  if (!due) return '';
+  const t = new Date(today); t.setHours(0, 0, 0, 0);
+  const [y, m, d] = String(due).split('-').map(Number);
+  const days = Math.round((new Date(y, m - 1, d) - t) / 864e5);
+  return days < 0 ? 'late' : days <= 3 ? 'soon' : 'later';
+}
+export const dueLabel = (due) => { if (!due) return ''; const [y, m, d] = String(due).split('-'); return `${+d}.${+m}.${String(y).slice(2)}`; };
 
 export function matchesSearch(client, query) {
   const q = String(query || '').trim();
@@ -38,12 +61,12 @@ export function defaultReminderText(itemTitle, clientName) {
 const csvCell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
 
 export function toCsv(clients, itemsByClient) {
-  const header = ['שם לקוח', 'סוג עסקה', 'בנק', 'עורך דין', 'אחוז', 'מסמכים חסרים'];
+  const header = ['שם לקוח', 'סוג עסקה', 'בנק', 'עורך דין', 'תאריך ביצוע', 'אחוז', 'מסמכים חסרים'];
   const rows = clients.map((c) => {
     const items = itemsByClient[c.id] || [];
     const p = progress(items);
     const missing = items.filter((i) => !i.removed && !i.done).map((i) => i.title).join('; ');
-    return [c.name, c.deal_type, c.bank, c.lawyer, p.percent === null ? '' : `${p.percent}%`, missing];
+    return [c.name, c.deal_type, c.bank, c.lawyer, dueLabel(c.due_date), p.percent === null ? '' : `${p.percent}%`, missing];
   });
   return '﻿' + [header, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n');
 }

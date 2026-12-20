@@ -10,7 +10,7 @@ const db = await import(DEMO ? './demo-db.js' : './db.js');
 
 const S = {
   me: null, clients: [], items: [], reminders: [], templates: [],
-  sel: null, q: '', archive: false, view: 'board', live: 'ok', addOpen: false, tab: 'docs', waiting: 0,
+  sel: null, q: '', archive: false, view: 'board', live: 'ok', addOpen: false, tab: 'docs', waiting: 0, sort: (() => { try { return localStorage.getItem('lb-sort') || 'default'; } catch { return 'default'; } })(),
   rules: { type: DEAL_TYPES[0], bank: BANKS[0], rows: null, dirty: false },
 };
 const app = document.getElementById('app');
@@ -54,7 +54,7 @@ const metaLine = (c) => [c.deal_type, c.bank, c.lawyer ? `עו״ד ${c.lawyer}` 
 function visibleClients() {
   const list = S.clients.filter((c) => !!c.archived === S.archive && L.matchesSearch(c, S.q));
   const p = Object.fromEntries(list.map((c) => [c.id, progressOf(c.id)]));
-  return L.sortClients(list, p);
+  return L.sortClients(list, p, S.sort);
 }
 
 // ===== התחברות =====
@@ -228,7 +228,8 @@ function renderRegions() {
   const list = visibleClients();
   if (S.sel && !list.some((c) => c.id === S.sel) && !client(S.sel)) S.sel = null;
   if (!S.sel && list.length && !narrow()) S.sel = list[0].id;
-  document.getElementById('cards').innerHTML = list.length ? list.map(cardHtml).join('') : emptyHtml();
+  const sortBar = S.clients.length ? `<label class="sortbar"><span>מיון</span><select id="sortSel" data-key="sort" aria-label="מיון הלקוחות">${L.SORTS.map(([v, t]) => `<option value="${v}"${S.sort === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>` : '';
+  document.getElementById('cards').innerHTML = sortBar + (list.length ? list.map(cardHtml).join('') : emptyHtml());
   const d = document.getElementById('detail');
   const c = client(S.sel);
   d.className = `detail${c ? '' : ' placeholder'}`;
@@ -246,6 +247,12 @@ function emptyHtml() {
   return `<div class="empty"><h3>עוד אין לקוחות בלוח</h3><p>מוסיפים לקוח, בוחרים סוג עסקה ובנק, ורשימת המסמכים נוצרת לבד.</p><button class="btn primary" data-act="new-client">${I.plus}לקוח חדש</button></div>`;
 }
 
+function dueTag(c) {
+  if (!c.due_date) return '';
+  const st = L.dueState(c.due_date);
+  return `<span class="tag due ${st}">${st === 'late' ? 'ביצוע עבר: ' : 'ביצוע: '}${esc(L.dueLabel(c.due_date))}</span>`;
+}
+
 function cardHtml(c) {
   const p = progressOf(c.id);
   const missing = p.total - p.done;
@@ -253,7 +260,7 @@ function cardHtml(c) {
     <h3>${esc(c.name)}</h3>
     <div class="meta">${metaLine(c)}</div>
     <div class="prog"><div class="bar" aria-hidden="true"><i style="width:${p.percent ?? 0}%"></i></div><span class="pct">${p.percent === null ? '—' : `${p.percent}%`}</span></div>
-    <div class="foot">${p.complete ? '<span class="tag done">הושלם</span>' : p.total === 0 ? '<span class="meta">אין פריטים פעילים</span>' : `<span class="meta">עוד ${missing} ${missing === 1 ? 'מסמך חסר' : 'מסמכים חסרים'}</span>`}</div>
+    <div class="foot">${p.complete ? '<span class="tag done">הושלם</span>' : p.total === 0 ? '<span class="meta">אין פריטים פעילים</span>' : `<span class="meta">עוד ${missing} ${missing === 1 ? 'מסמך חסר' : 'מסמכים חסרים'}</span>`}${dueTag(c)}</div>
   </button>`;
 }
 
@@ -272,7 +279,7 @@ function detailHtml(c) {
   const p = L.progress(items);
   return `
   <button class="link quiet back" data-act="back">${I.back}חזרה ללקוחות</button>
-  <div class="dhead"><div><h2>${esc(c.name)}</h2><div class="meta">${metaLine(c)}</div></div>${ringHtml(p)}</div>
+  <div class="dhead"><div><h2>${esc(c.name)}</h2><div class="meta">${metaLine(c)}</div>${dueTag(c)}</div>${ringHtml(p)}</div>
   <div class="dactions">
     <button class="link quiet" data-act="edit-client">ערוך פרטים</button>
     ${c.archived ? '<button class="link quiet" data-act="unarchive">החזר ללקוחות פעילים</button>'
@@ -357,16 +364,19 @@ function clientDialog(c) {
     <div class="field"><span>סוג עסקה</span>${chipGroup('deal_type', DEAL_TYPES)}</div>
     <div class="field"><span>בנק</span>${chipGroup('bank', BANKS)}</div>`}
     <label class="field"><span>עורך דין (לא חובה)</span><input name="lawyer" maxlength="80" value="${esc(c?.lawyer)}"></label>
+    <label class="field"><span>תאריך ביצוע (לא חובה)</span><input name="due" type="date" value="${esc(c?.due_date || '')}"></label>
     <label class="field"><span>הערות (לא חובה)</span><textarea name="notes" maxlength="2000">${esc(c?.notes)}</textarea></label>
     <p class="err" role="alert"></p>
     <div class="row"><button class="btn primary" type="submit">${c ? 'שמירה' : 'יצירת לקוח'}</button><button class="btn" data-close>ביטול</button></div>`,
   async (f) => {
     const name = f.name.value.trim();
     if (!name) return 'צריך לכתוב שם לקוח.';
-    if (c) { await db.updateClient(c.id, { name, lawyer: f.lawyer.value.trim() || null, notes: f.notes.value.trim() || null }); toast('הפרטים נשמרו'); return; }
+    const due_date = f.due.value || null;
+    if (c) { await db.updateClient(c.id, { name, lawyer: f.lawyer.value.trim() || null, notes: f.notes.value.trim() || null, due_date }); toast('הפרטים נשמרו'); return; }
     const deal = f.querySelector('[name=deal_type]:checked')?.value, bank = f.querySelector('[name=bank]:checked')?.value;
     if (!deal || !bank) return 'צריך לבחור סוג עסקה ובנק.';
     const id = await db.createClient({ name, deal_type: deal, bank, lawyer: f.lawyer.value, notes: f.notes.value });
+    if (due_date) await db.updateClient(id, { due_date });
     await reload();
     S.sel = id; S.archive = false; S.mobileOpen = true; S.addOpen = false;
     renderRegions();
@@ -584,6 +594,7 @@ app.addEventListener('input', (e) => {
   if (e.target.dataset.rule !== undefined) { S.rules.rows[+e.target.dataset.rule].title = e.target.value; markDirtyQuiet(); }
 });
 app.addEventListener('change', (e) => {
+  if (e.target.id === 'sortSel') { S.sort = e.target.value; try { localStorage.setItem('lb-sort', S.sort); } catch {} renderRegions(); return; }
   if (e.target.dataset.opt !== undefined) { S.rules.rows[+e.target.dataset.opt].optional = e.target.checked; markDirtyQuiet(); }
 });
 function markDirtyQuiet() {

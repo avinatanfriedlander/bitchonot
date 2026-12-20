@@ -211,3 +211,10 @@ dialog.dlg::backdrop { background: rgba(45, 54, 131, .35); }
   .cards { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* ===== מיון ותאריך ביצוע ===== */
+.sortbar { display: flex; align-items: center; gap: 10px; color: var(--muted); font-weight: 600; }
+.sortbar select { flex: 1; min-height: 44px; border: 1px solid var(--line); border-radius: 12px; padding: 0 12px; background: #fff; font-size: 16px; color: var(--navy); }
+.tag.due { background: #EDE6F3; color: var(--purple); }
+.tag.due.soon { background: #FFF1E6; color: #B34D0B; }
+.tag.due.late { background: #FDECEC; color: var(--danger); }
