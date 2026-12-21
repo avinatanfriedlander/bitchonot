@@ -222,6 +222,13 @@ dialog.dlg::backdrop { background: rgba(45, 54, 131, .35); }
 .tag.due { background: #EDE6F3; color: var(--purple); }
 .tag.due.soon { background: #FFF1E6; color: #B34D0B; }
 .tag.due.late { background: #FDECEC; color: var(--danger); }
+/* תאריך ביצוע + תוקף אישור עקרוני – תיבה אחת */
+.dates { display: inline-flex; flex-wrap: wrap; width: fit-content; align-self: flex-start; margin-top: 8px; border: 1px solid #DDD6E8; border-radius: 10px; overflow: hidden; font-size: 15px; font-weight: 600; }
+.dates .seg { padding: 4px 10px; background: #F5F1F9; color: var(--purple); }
+.dates .seg + .seg { border-inline-start: 1px solid #DDD6E8; }
+.dates .seg.soon { background: #FFF1E6; color: #B34D0B; }
+.dates .seg.late { background: #FDECEC; color: var(--danger); }
+.dates .seg.none { background: var(--soft); color: var(--muted); font-weight: 400; }
 
 /* ביטוחים – "הקם ליד" ותגיות המצב (רפאל 21.12.2026, PRD R15–R16) */
 .tag.ins { font-weight: 700; }
