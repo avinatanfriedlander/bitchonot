@@ -31,7 +31,7 @@ test('פתיחת לקוח מעלה לראש הדף, וחזרה מחזירה למ
 
 test('קובץ העיצוב נטען עם מספר גרסה, כדי שהטלפון לא יציג גרסה ישנה', () => {
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-  assert.match(html, /href="styles\.css\?v=3"/);
+  assert.match(html, /href="styles\.css\?v=5"/);
   assert.match(html, /href="control\.css\?v=\d+"/);
 });
 

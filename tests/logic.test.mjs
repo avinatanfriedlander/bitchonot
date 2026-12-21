@@ -65,7 +65,47 @@ test('formatWho uses Israel time', () => {
   assert.equal(formatWho('רפאל', '2026-12-20T12:03:00Z'), 'רפאל · 20.12 14:03');
 });
 
-import { reminderLabel, statsFor, initials, firstName } from '../src/logic.js';
+import { reminderLabel, statsFor, initials, firstName, openFirst, isInsuranceItem, insTag, insWaiting } from '../src/logic.js';
+
+test('isInsuranceItem: only life and building insurance rows', () => {
+  assert.equal(isInsuranceItem({ title: 'ביטוח חיים' }), true);
+  assert.equal(isInsuranceItem({ title: 'ביטוח מבנה לפי ערך כינון' }), true);
+  assert.equal(isInsuranceItem({ title: 'אישורי תקינות לביטוחים ממחלקת ביטוחים' }), false);
+  assert.equal(isInsuranceItem({ title: 'שמאות' }), false);
+});
+
+test('insTag: requested / needs_id / sent, nothing when done or empty', () => {
+  const at = '2026-12-21T08:05:00Z'; // 10:05 Israel
+  assert.deepEqual(insTag({ ins_status: 'requested', ins_by: 'רפאל', ins_at: at }, 'רפאל'), { cls: 'ins-req', text: 'ביקשת · רפאל · 21.12 10:05' });
+  assert.equal(insTag({ ins_status: 'requested', ins_by: 'רפאל', ins_at: at }, 'אבינתן פרידלנדר').text, 'ביקש · רפאל · 21.12 10:05');
+  assert.deepEqual(insTag({ ins_status: 'needs_id', ins_note: 'בוט מגדל – חיים' }), { cls: 'ins-id', text: 'צריך ת״ז · בוט מגדל – חיים' });
+  assert.deepEqual(insTag({ ins_status: 'sent', ins_at: at, ins_note: 'מגדל + ישיר' }), { cls: 'ins-sent', text: 'לידים נשלחו · 21.12 · מגדל + ישיר' });
+  assert.equal(insTag({ ins_status: 'sent', done: true, ins_at: at }), null);
+  assert.equal(insTag({ ins_status: null }), null);
+});
+
+test('insWaiting: only my open requests, red first, archived clients skipped', () => {
+  const clients = [{ id: 'c1', name: 'כהן' }, { id: 'c2', name: 'לוי', archived: true }];
+  const items = [
+    { id: 'a', client_id: 'c1', ins_status: 'requested', ins_by: 'רפאל', ins_at: '2026-12-21T08:00:00Z' },
+    { id: 'b', client_id: 'c1', ins_status: 'needs_id', ins_by: 'רפאל', ins_at: '2026-12-21T09:00:00Z' },
+    { id: 'c', client_id: 'c1', ins_status: 'sent', ins_by: 'רפאל' },
+    { id: 'd', client_id: 'c1', ins_status: 'requested', ins_by: 'אבינתן פרידלנדר' },
+    { id: 'e', client_id: 'c2', ins_status: 'requested', ins_by: 'רפאל' },
+    { id: 'f', client_id: 'c1', ins_status: 'requested', ins_by: 'רפאל', done: true },
+  ];
+  assert.deepEqual(insWaiting(items, clients, 'רפאל').map((x) => x.item.id), ['b', 'a']);
+  assert.deepEqual(insWaiting(items, clients, 'אבינתן').map((x) => x.item.id), ['d']);
+});
+
+test('openFirst: open items on top, done items at the bottom, original order kept inside each group', () => {
+  const items = [
+    { id: 'a', position: 1, done: true }, { id: 'b', position: 2, done: false },
+    { id: 'c', position: 3, done: true }, { id: 'd', position: 4, done: false },
+  ];
+  assert.deepEqual(openFirst(items).map((i) => i.id), ['b', 'd', 'a', 'c']);
+  assert.deepEqual(items.map((i) => i.id), ['a', 'b', 'c', 'd']);
+});
 
 // 20.12.2026 is a Sunday. 10:00 Israel = 08:00Z
 const NOW = new Date('2026-12-20T08:00:00Z');
