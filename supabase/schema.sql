@@ -493,3 +493,60 @@ insert into public.doc_templates (deal_type, bank, position, title, optional) va
 -- תאריך ביצוע לכל לקוח (לא חובה), למיון "הדחוף קודם". חברי הצוות יכולים לעדכן אותו.
 alter table public.clients add column if not exists due_date date;
 grant update (due_date) on public.clients to authenticated;
+
+-- ===== מיגרציה insurance_lead_status (21.12.2026, רפאל) =====
+-- כפתור "הקם ליד" לביטוחים: מצב הבקשה על הפריט, וסוג לתזכורות (התראה / מעקב אחרי 3 ימים).
+alter table public.items
+  add column if not exists ins_status text check (ins_status in ('requested', 'needs_id', 'sent')),
+  add column if not exists ins_by text check (char_length(ins_by) <= 40),
+  add column if not exists ins_at timestamptz,
+  add column if not exists ins_note text check (char_length(ins_note) <= 200);
+alter table public.reminders
+  add column if not exists kind text not null default 'manual' check (kind in ('manual', 'ins-alert', 'ins-followup'));
+
+-- מי ביקש ומתי – נקבע בשרת. מהאתר אפשר רק לבקש (requested) או לבטל (ריק). קלוד (מחבר השרת) מעדכן את שאר המצבים.
+create or replace function public.items_stamp_ins() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.ins_status is distinct from old.ins_status then
+    new.ins_at := case when new.ins_status is null then null else now() end;
+    if auth.uid() is not null then
+      if new.ins_status is not null and new.ins_status <> 'requested' then
+        raise exception 'מהאתר אפשר רק לבקש ליד או לבטל בקשה';
+      end if;
+      if new.ins_status = 'requested' then
+        new.ins_by := coalesce((select display_name from public.members where user_id = auth.uid()), 'לא ידוע');
+        new.ins_note := null;
+      else
+        new.ins_by := null; new.ins_note := null;
+      end if;
+    end if;
+  elsif auth.uid() is not null then
+    new.ins_at := old.ins_at; new.ins_by := old.ins_by; new.ins_note := old.ins_note;
+  end if;
+  return new;
+end;
+$$;
+create trigger items_stamp_ins before update on public.items
+  for each row execute function public.items_stamp_ins();
+
+-- וי על הפריט → תזכורת המעקב מתבטלת. ביטול בקשה → כל תזכורות הביטוח הממתינות שלו מתבטלות.
+create or replace function public.items_ins_cleanup() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.done and not old.done then
+    update public.reminders set status = 'cancelled'
+     where item_id = new.id and kind = 'ins-followup' and status = 'pending';
+  end if;
+  if new.ins_status is null and old.ins_status is not null then
+    update public.reminders set status = 'cancelled'
+     where item_id = new.id and kind in ('ins-alert', 'ins-followup') and status = 'pending';
+  end if;
+  return null;
+end;
+$$;
+create trigger items_ins_cleanup after update on public.items
+  for each row execute function public.items_ins_cleanup();
+
+revoke execute on function public.items_stamp_ins(), public.items_ins_cleanup() from public, anon, authenticated;
+grant update (ins_status) on public.items to authenticated;
