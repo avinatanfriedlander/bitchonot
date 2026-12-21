@@ -249,12 +249,36 @@ function emptyHtml() {
 }
 
 // תאריך ביצוע + תוקף אישור עקרוני – תיבה אחת עם שני חלקים, כדי לראות אותם יחד.
-function datesBox(c) {
+// editable – בפרטי הלקוח: לחיצה על תאריך הביצוע פותחת עריכה מהירה (בכרטיס אי אפשר – הכרטיס עצמו כפתור).
+function datesBox(c, editable = false) {
   const dSt = c.due_date ? L.dueState(c.due_date) : 'none';
   const aSt = c.approval_until ? L.approvalState(c.approval_until) : 'none';
   const due = c.due_date ? `${dSt === 'late' ? 'ביצוע עבר: ' : 'ביצוע: '}${esc(L.dueLabel(c.due_date))}` : 'ביצוע: —';
   const appr = c.approval_until ? `${aSt === 'late' ? 'אישור עקרוני פג: ' : 'אישור עקרוני עד '}${esc(L.dueLabel(c.approval_until))}` : 'אישור עקרוני: —';
-  return `<div class="dates"><span class="seg ${dSt}">${due}</span><span class="seg ${aSt}">${appr}</span></div>`;
+  const dueSeg = editable
+    ? `<button class="seg ${dSt} edit" data-act="edit-due" title="לשנות את תאריך הביצוע">${due}<span class="pen" aria-hidden="true">✎</span><span class="sr">שינוי</span></button>`
+    : `<span class="seg ${dSt}">${due}</span>`;
+  return `<div class="dates">${dueSeg}<span class="seg ${aSt}">${appr}</span></div>`;
+}
+
+// שינוי מהיר של תאריך הביצוע (למשל כשעו״ד המוכר הסכים לדחות תשלום). הסיבה נשמרת בהערות הלקוח.
+function dueDialog(c) {
+  dialog(`<h2>תאריך ביצוע</h2><p class="hint">${esc(c.name)}</p>
+    <label class="field"><span>תאריך ביצוע חדש</span><input name="due" type="date" value="${esc(c.due_date || '')}"></label>
+    <label class="field"><span>למה השתנה? (לא חובה)</span><input name="why" maxlength="200" placeholder="למשל: עו״ד המוכר הסכים לדחות את התשלום"></label>
+    <p class="hint">משאירים ריק כדי למחוק את התאריך.</p>
+    <p class="err" role="alert"></p>
+    <div class="row"><button class="btn primary" type="submit">שמירה</button><button class="btn" data-close>ביטול</button></div>`,
+  async (f) => {
+    const due_date = f.due.value || null;
+    if (due_date === (c.due_date || null)) return;
+    const why = f.why.value.trim();
+    const t = new Date(), stamp = `${t.getDate()}.${t.getMonth() + 1}`;
+    const line = `${stamp}: תאריך ביצוע ${c.due_date ? L.dueLabel(c.due_date) : '—'} ← ${due_date ? L.dueLabel(due_date) : '—'}${why ? ` (${why})` : ''}`;
+    const notes = [c.notes, line].filter(Boolean).join('\n').slice(-2000);
+    upsert('clients', await db.updateClient(c.id, { due_date, notes })); renderRegions();
+    toast('תאריך הביצוע עודכן');
+  });
 }
 
 function cardHtml(c) {
@@ -284,7 +308,7 @@ function detailHtml(c) {
   const p = L.progress(items);
   return `
   <button class="link quiet back" data-act="back">${I.back}חזרה ללקוחות</button>
-  <div class="dhead"><div><h2>${esc(c.name)}</h2><div class="meta">${metaLine(c)}</div>${datesBox(c)}</div>${ringHtml(p)}</div>
+  <div class="dhead"><div><h2>${esc(c.name)}</h2><div class="meta">${metaLine(c)}</div>${datesBox(c, !c.archived)}</div>${ringHtml(p)}</div>
   <div class="dactions">
     <a class="link wa" href="${esc(L.whatsappUrl(L.missingMessage(c.name, active)))}" target="_blank" rel="noopener">${I.send}שלח לוואטסאפ מה חסר</a>
     <button class="link quiet" data-act="edit-client">ערוך פרטים</button>
@@ -562,6 +586,7 @@ app.addEventListener('click', (e) => {
     case 'restore': return act(async () => upsert('items', await db.setItemRemoved(id, false)), 'הפריט חזר לרשימה');
     case 'cancel-rem': return confirmDialog('ביטול תזכורת', 'לבטל את התזכורת הזו? היא לא תישלח.', 'בטל תזכורת', async () => { upsert('reminders', await db.cancelReminder(id)); renderRegions(); toast('התזכורת בוטלה'); });
     case 'edit-client': return clientDialog(c);
+    case 'edit-due': return dueDialog(c);
     case 'archive': return act(async () => { upsert('clients', await db.updateClient(c.id, { archived: true })); S.sel = null; S.mobileOpen = false; }, 'הלקוח עבר לארכיון');
     case 'unarchive': return act(async () => { upsert('clients', await db.updateClient(c.id, { archived: false })); S.archive = false; S.sel = c.id; }, 'הלקוח חזר ללקוחות הפעילים');
     case 'delete-client': return confirmDialog('מחיקת לקוח', `למחוק את ${c.name}? אי אפשר לבטל.`, 'מחק לצמיתות', async () => {
