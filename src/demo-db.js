@@ -47,6 +47,9 @@ const SIGN_TITLE = 'תשלומים המגיעים לנו לפי חוק המכר 
 const signRow = (cid, p) => items.push({ id: uid(), client_id: cid, position: 50, title: SIGN_TITLE, optional: false, manual: false, removed: false, done: false, done_by: null, done_at: null, note: null, ...p });
 signRow(clients[2].id, { ins_status: 'ready', ins_by: 'אבינתן פרידלנדר', ins_at: new Date(Date.now() - 1800e3).toISOString(), ins_note: 'התחייבות להסבת ערבות' });
 signRow(clients[5].id, {});
+// "אצל …" ותוקף אישור עקרוני לדוגמה
+clients[0].approval_until = dayOff(6); clients[2].approval_until = dayOff(40);
+items.filter((i) => i.client_id === clients[0].id && !i.done).slice(0, 3).forEach((i, n) => { i.owner = ['לקוח', 'עו״ד', 'רפאל'][n]; });
 
 const patch = (arr, table, id, p) => {
   const row = arr.find((r) => r.id === id);
@@ -77,6 +80,7 @@ export async function setInsurance(id, status) {
   if (status === 'sent') return patch(items, 'items', id, { ins_status: status, ins_at: new Date().toISOString() });
   return patch(items, 'items', id, status ? { ins_status: status, ins_by: me.display_name, ins_at: new Date().toISOString(), ins_note: null } : { ins_status: null, ins_by: null, ins_at: null, ins_note: null });
 }
+export async function setItemOwner(id, owner) { return patch(items, 'items', id, { owner: owner || null }); }
 export async function setItemNote(id, note) { return patch(items, 'items', id, { note: note.trim() || null }); }
 export async function deleteItem(id) {
   const i = items.findIndex((r) => r.id === id);

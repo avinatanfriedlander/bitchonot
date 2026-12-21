@@ -102,6 +102,17 @@ export function dueState(due, today = new Date()) {
 }
 export const dueLabel = (due) => { if (!due) return ''; const [y, m, d] = String(due).split('-'); return `${+d}.${+m}.${String(y).slice(2)}`; };
 
+// ===== על מי זה עכשיו + תוקף אישור עקרוני (רפאל 21.12.2026, PRD R21, R24) =====
+export const OWNERS = ['לקוח', 'עו״ד', 'קבלן', 'בנקאי', 'רפאל', 'אבינתן'];
+// תוקף אישור עקרוני: פג ('late'), 10 ימים או פחות ('soon'), אחרת ('later'), בלי תאריך ('').
+export function approvalState(until, today = new Date()) {
+  if (!until) return '';
+  const t = new Date(today); t.setHours(0, 0, 0, 0);
+  const [y, m, d] = String(until).split('-').map(Number);
+  const days = Math.round((new Date(y, m - 1, d) - t) / 864e5);
+  return days < 0 ? 'late' : days <= 10 ? 'soon' : 'later';
+}
+
 export function matchesSearch(client, query) {
   const q = String(query || '').trim();
   if (!q) return true;

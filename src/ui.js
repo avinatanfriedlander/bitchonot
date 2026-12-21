@@ -253,6 +253,14 @@ function dueTag(c) {
   const st = L.dueState(c.due_date);
   return `<span class="tag due ${st}">${st === 'late' ? 'ביצוע עבר: ' : 'ביצוע: '}${esc(L.dueLabel(c.due_date))}</span>`;
 }
+// תוקף אישור עקרוני. בכרטיס – רק כשנשארו 10 ימים או פחות; בפרטי הלקוח – תמיד.
+function approvalTag(c, always = false) {
+  if (!c.approval_until) return '';
+  const st = L.approvalState(c.approval_until);
+  if (!always && st === 'later') return '';
+  const cls = st === 'late' ? 'late' : st === 'soon' ? 'soon' : 'later';
+  return `<span class="tag due ${cls}">${st === 'late' ? 'אישור עקרוני פג: ' : 'אישור עקרוני עד '}${esc(L.dueLabel(c.approval_until))}</span>`;
+}
 
 function cardHtml(c) {
   const p = progressOf(c.id);
@@ -261,7 +269,7 @@ function cardHtml(c) {
     <h3>${esc(c.name)}</h3>
     <div class="meta">${metaLine(c)}</div>
     <div class="prog"><div class="bar" aria-hidden="true"><i style="width:${p.percent ?? 0}%"></i></div><span class="pct">${p.percent === null ? '—' : `${p.percent}%`}</span></div>
-    <div class="foot">${p.complete ? '<span class="tag done">הושלם</span>' : p.total === 0 ? '<span class="meta">אין פריטים פעילים</span>' : `<span class="meta">עוד ${missing} ${missing === 1 ? 'מסמך חסר' : 'מסמכים חסרים'}</span>`}${dueTag(c)}</div>
+    <div class="foot">${p.complete ? '<span class="tag done">הושלם</span>' : p.total === 0 ? '<span class="meta">אין פריטים פעילים</span>' : `<span class="meta">עוד ${missing} ${missing === 1 ? 'מסמך חסר' : 'מסמכים חסרים'}</span>`}${dueTag(c)}${approvalTag(c)}</div>
   </button>`;
 }
 
@@ -280,7 +288,7 @@ function detailHtml(c) {
   const p = L.progress(items);
   return `
   <button class="link quiet back" data-act="back">${I.back}חזרה ללקוחות</button>
-  <div class="dhead"><div><h2>${esc(c.name)}</h2><div class="meta">${metaLine(c)}</div>${dueTag(c)}</div>${ringHtml(p)}</div>
+  <div class="dhead"><div><h2>${esc(c.name)}</h2><div class="meta">${metaLine(c)}</div>${dueTag(c)}${approvalTag(c, true)}</div>${ringHtml(p)}</div>
   <div class="dactions">
     <a class="link wa" href="${esc(L.whatsappUrl(L.missingMessage(c.name, active)))}" target="_blank" rel="noopener">${I.send}שלח לוואטסאפ מה חסר</a>
     <button class="link quiet" data-act="edit-client">ערוך פרטים</button>
@@ -304,7 +312,8 @@ function itemHtml(i) {
   const ins = L.isInsuranceItem(i) && !i.done && !i.removed;
   const sign = L.isSignItem(i) && !i.done && !i.removed;
   const insT = ins ? L.insTag(i, S.me.display_name) : sign ? L.signTag(i, S.me.display_name) : null;
-  const tags = [insT ? `<span class="tag ins ${insT.cls}">${esc(insT.text)}</span>` : '',
+  const tags = [i.owner && !i.done ? `<span class="tag own">אצל ${esc(i.owner)}</span>` : '',
+    insT ? `<span class="tag ins ${insT.cls}">${esc(insT.text)}</span>` : '',
     i.optional ? '<span class="tag">לפי הצורך</span>' : '', i.manual ? '<span class="tag">ידני</span>' : '',
     ...past.filter((r) => (r.kind || 'manual') === 'manual').map((r) => `<span class="tag rem ${r.status}">${esc(L.reminderLabel(r))}</span>`)].filter(Boolean);
   return `<li class="item${i.done ? ' done' : ''}" data-id="${i.id}">
@@ -374,6 +383,8 @@ function clientDialog(c) {
     <div class="field"><span>בנק</span>${chipGroup('bank', BANKS)}</div>`}
     <label class="field"><span>עורך דין (לא חובה)</span><input name="lawyer" maxlength="80" value="${esc(c?.lawyer)}"></label>
     <label class="field"><span>תאריך ביצוע (לא חובה)</span><input name="due" type="date" value="${esc(c?.due_date || '')}"></label>
+    ${c ? `<label class="field"><span>אישור עקרוני בתוקף עד (לא חובה)</span><input name="approval" type="date" value="${esc(c.approval_until || '')}"></label>
+    <p class="hint">10 ימים לפני שהאישור פג תצא לרפאל תזכורת בוואטסאפ.</p>` : ''}
     <label class="field"><span>הערות (לא חובה)</span><textarea name="notes" maxlength="2000">${esc(c?.notes)}</textarea></label>
     <p class="err" role="alert"></p>
     <div class="row"><button class="btn primary" type="submit">${c ? 'שמירה' : 'יצירת לקוח'}</button><button class="btn" data-close>ביטול</button></div>`,
@@ -381,7 +392,7 @@ function clientDialog(c) {
     const name = f.name.value.trim();
     if (!name) return 'צריך לכתוב שם לקוח.';
     const due_date = f.due.value || null;
-    if (c) { await db.updateClient(c.id, { name, lawyer: f.lawyer.value.trim() || null, notes: f.notes.value.trim() || null, due_date }); toast('הפרטים נשמרו'); return; }
+    if (c) { await db.updateClient(c.id, { name, lawyer: f.lawyer.value.trim() || null, notes: f.notes.value.trim() || null, due_date, approval_until: f.approval.value || null }); toast('הפרטים נשמרו'); return; }
     const deal = f.querySelector('[name=deal_type]:checked')?.value, bank = f.querySelector('[name=bank]:checked')?.value;
     if (!deal || !bank) return 'צריך לבחור סוג עסקה ובנק.';
     const id = await db.createClient({ name, deal_type: deal, bank, lawyer: f.lawyer.value, notes: f.notes.value });
@@ -429,6 +440,21 @@ function reminderDialog(item) {
     const r = await db.createReminder({ item_id: item.id, client_id: item.client_id, recipient: to, send_at: at.toISOString(), text });
     upsert('reminders', r); renderRegions();
     toast(now ? 'התזכורת תצא בדקות הקרובות' : 'התזכורת נשמרה');
+  });
+}
+
+// "על מי זה עכשיו": תגית אחת לשורה פתוחה (PRD R21)
+function ownerDialog(item) {
+  const NONE = 'אף אחד';
+  dialog(`<h2>על מי זה עכשיו?</h2><p class="hint">${esc(item.title)}</p>
+    <div class="field">${chipGroup('owner', [...L.OWNERS, NONE], item.owner || NONE)}</div>
+    <p class="err" role="alert"></p>
+    <div class="row"><button class="btn primary" type="submit">שמירה</button><button class="btn" data-close>ביטול</button></div>`,
+  async (f) => {
+    const v = f.querySelector('[name=owner]:checked')?.value;
+    const owner = !v || v === NONE ? null : v;
+    upsert('items', await db.setItemOwner(item.id, owner)); renderRegions();
+    toast(owner ? `סומן: אצל ${owner}` : 'התגית הוסרה');
   });
 }
 
@@ -487,6 +513,7 @@ function itemMenu(btn, item) {
   popMenu(btn, [
     { label: item.note ? 'ערוך הערה' : 'הוסף הערה', run: () => noteDialog(item) },
     { label: 'תזכורת חדשה', icon: I.bell, run: () => reminderDialog(item) },
+    ...(!item.done ? [{ label: item.owner ? `על מי זה עכשיו (אצל ${item.owner})` : 'על מי זה עכשיו', run: () => ownerDialog(item) }] : []),
     ...(L.isInsuranceItem(item) && item.ins_status && !item.done ? [{ label: 'בטל בקשת ליד', run: () => confirmDialog('ביטול בקשת ליד', `לבטל את בקשת הליד של "${item.title}"? התגית תימחק, וגם תזכורות הביטוח שעוד לא נשלחו.`, 'בטל בקשה', async () => { upsert('items', await db.setInsurance(item.id, null)); renderRegions(); Control.render(); toast('הבקשה בוטלה'); }) }] : []),
     ...(L.isSignItem(item) && item.ins_status && !item.done ? [{ label: 'בטל בקשת חתימה', run: () => confirmDialog('ביטול בקשת חתימה', `לבטל את בקשת החתימה הירוקה של "${item.title}"? התגית תימחק. טיוטה שכבר הוכנה בחתימה ירוקה נשארת שם.`, 'בטל בקשה', async () => { upsert('items', await db.setInsurance(item.id, null)); renderRegions(); Control.render(); toast('הבקשה בוטלה'); }) }] : []),
     { label: 'הורד מהרשימה', run: () => act(async () => upsert('items', await db.setItemRemoved(item.id, true)), 'הפריט הורד מהרשימה של הלקוח') },
