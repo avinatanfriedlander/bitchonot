@@ -228,5 +228,7 @@ dialog.dlg::backdrop { background: rgba(45, 54, 131, .35); }
 .tag.ins-req { background: #FFF1E6; color: #B34D0B; border: 1px solid #FFD8BC; }
 .tag.ins-id { background: #FDECEC; color: var(--danger); border: 1px solid #F6C9C9; }
 .tag.ins-sent { background: #EDE6F3; color: var(--purple); border: 1px solid #D9C8E8; }
+/* "אצל …" – על מי השורה עכשיו (רפאל 21.12.2026) */
+.tag.own { background: #fff; color: var(--navy, #2D3683); border: 1px solid #C9CDE8; font-weight: 600; }
 .btn.ins-btn { min-height: 40px; padding: 0 14px; border: 1px solid var(--orange); color: var(--orange); background: #fff; font-weight: 700; white-space: nowrap; }
 .btn.ins-btn:hover { background: #FFF1E6; }
