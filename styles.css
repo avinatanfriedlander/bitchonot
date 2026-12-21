@@ -38,6 +38,7 @@ h1, h2, h3 { font-family: var(--head); margin: 0; }
 .link { border: 0; background: none; padding: 8px 4px; min-height: 44px; color: var(--orange); font-weight: 700; display: inline-flex; align-items: center; gap: 6px; }
 .link.quiet { color: var(--muted); font-weight: 600; }
 .link.danger { color: var(--danger); }
+a.link { text-decoration: none; }
 .icon { width: 20px; height: 20px; flex: none; }
 
 /* ===== פס עליון ===== */
@@ -221,3 +222,11 @@ dialog.dlg::backdrop { background: rgba(45, 54, 131, .35); }
 .tag.due { background: #EDE6F3; color: var(--purple); }
 .tag.due.soon { background: #FFF1E6; color: #B34D0B; }
 .tag.due.late { background: #FDECEC; color: var(--danger); }
+
+/* ביטוחים – "הקם ליד" ותגיות המצב (רפאל 21.12.2026, PRD R15–R16) */
+.tag.ins { font-weight: 700; }
+.tag.ins-req { background: #FFF1E6; color: #B34D0B; border: 1px solid #FFD8BC; }
+.tag.ins-id { background: #FDECEC; color: var(--danger); border: 1px solid #F6C9C9; }
+.tag.ins-sent { background: #EDE6F3; color: var(--purple); border: 1px solid #D9C8E8; }
+.btn.ins-btn { min-height: 40px; padding: 0 14px; border: 1px solid var(--orange); color: var(--orange); background: #fff; font-weight: 700; white-space: nowrap; }
+.btn.ins-btn:hover { background: #FFF1E6; }
