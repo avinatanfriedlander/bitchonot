@@ -33,6 +33,7 @@ const I = {
   archive: svg('<rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10h14V9M10 13h4"/>'),
   download: svg('<path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/>'),
   out: svg('<path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/>'),
+  send: svg('<path d="M21 3 10 14M21 3l-7 18-4-7-7-4 18-7z"/>'),
 };
 
 let toastTimer;
@@ -281,13 +282,14 @@ function detailHtml(c) {
   <button class="link quiet back" data-act="back">${I.back}חזרה ללקוחות</button>
   <div class="dhead"><div><h2>${esc(c.name)}</h2><div class="meta">${metaLine(c)}</div>${dueTag(c)}</div>${ringHtml(p)}</div>
   <div class="dactions">
+    <a class="link wa" href="${esc(L.whatsappUrl(L.missingMessage(c.name, active)))}" target="_blank" rel="noopener">${I.send}שלח לוואטסאפ מה חסר</a>
     <button class="link quiet" data-act="edit-client">ערוך פרטים</button>
     ${c.archived ? '<button class="link quiet" data-act="unarchive">החזר ללקוחות פעילים</button>'
       : `<button class="link ${p.complete ? '' : 'quiet'}" data-act="archive">העבר לארכיון</button>`}
     ${isAdmin() ? '<button class="link danger" data-act="delete-client">מחק לקוח</button>' : ''}
   </div>
   ${c.notes ? `<p class="notes">${esc(c.notes)}</p>` : ''}
-  <ul class="list">${active.length ? active.map(itemHtml).join('') : '<li class="item"><span class="meta">אין פריטים פעילים. אפשר להחזיר פריט שהורד או להוסיף משימה.</span></li>'}</ul>
+  <ul class="list">${active.length ? L.openFirst(active).map(itemHtml).join('') : '<li class="item"><span class="meta">אין פריטים פעילים. אפשר להחזיר פריט שהורד או להוסיף משימה.</span></li>'}</ul>
   <div class="add-row">${S.addOpen
     ? `<input data-key="new-task" id="new-task" maxlength="200" placeholder="מה צריך לעשות?" aria-label="משימה חדשה"><button class="btn purple" data-act="add-task">הוסף</button><button class="link quiet" data-act="add-cancel">ביטול</button>`
     : `<button class="link" data-act="add-open">${I.plus}הוסף משימה</button>`}</div>
@@ -299,14 +301,18 @@ function itemHtml(i) {
   const open = rems.filter((r) => r.status === 'pending' || r.status === 'queued');
   const past = rems.filter((r) => r.status === 'sent' || r.status === 'failed').slice(-1);
   const sub = [i.done && i.done_by ? esc(L.formatWho(L.firstName(i.done_by), i.done_at)) : '', i.note ? esc(i.note) : ''].filter(Boolean);
-  const tags = [i.optional ? '<span class="tag">לפי הצורך</span>' : '', i.manual ? '<span class="tag">ידני</span>' : '',
-    ...past.map((r) => `<span class="tag rem ${r.status}">${esc(L.reminderLabel(r))}</span>`)].filter(Boolean);
+  const ins = L.isInsuranceItem(i) && !i.done && !i.removed;
+  const insT = ins ? L.insTag(i, S.me.display_name) : null;
+  const tags = [insT ? `<span class="tag ins ${insT.cls}">${esc(insT.text)}</span>` : '',
+    i.optional ? '<span class="tag">לפי הצורך</span>' : '', i.manual ? '<span class="tag">ידני</span>' : '',
+    ...past.filter((r) => (r.kind || 'manual') === 'manual').map((r) => `<span class="tag rem ${r.status}">${esc(L.reminderLabel(r))}</span>`)].filter(Boolean);
   return `<li class="item${i.done ? ' done' : ''}" data-id="${i.id}">
     <button class="check" role="checkbox" aria-checked="${i.done}" aria-label="${esc(i.title)}" data-act="toggle" data-id="${i.id}">${I.check}</button>
     <div class="ibody"><div class="ititle">${esc(i.title)}</div>
       ${sub.length ? `<div class="isub">${sub.join(' · ')}</div>` : ''}
       ${tags.length ? `<div class="itags">${tags.join('')}</div>` : ''}</div>
     <div class="iside">
+      ${ins && !i.ins_status ? `<button class="btn ins-btn" data-act="ins-request" data-id="${i.id}" aria-label="הקם ליד: ${esc(i.title)}">הקם ליד</button>` : ''}
       ${open.map((r) => r.status === 'pending'
         ? `<button class="tag rem" data-act="cancel-rem" data-id="${r.id}" title="לחצו כדי לבטל">${I.bell}${esc(L.reminderLabel(r))}</button>`
         : `<span class="tag rem" title="כבר בתור הוואטסאפ, אי אפשר לבטל">${I.bell}${esc(L.reminderLabel(r))} · בתור</span>`).join('')}
@@ -454,6 +460,20 @@ async function toggle(id) {
   catch (e) { Object.assign(it, before); renderRegions(); toast(failMsg(e), true); }
 }
 
+// "הקם ליד": מסמן מיד, ואם השמירה נכשלה – מחזיר כמו שהיה
+async function insRequest(id) {
+  const it = S.items.find((i) => i.id === id);
+  if (!it || it.ins_status) return;
+  const before = { ins_status: it.ins_status, ins_by: it.ins_by, ins_at: it.ins_at, ins_note: it.ins_note };
+  Object.assign(it, { ins_status: 'requested', ins_by: S.me.display_name, ins_at: new Date().toISOString(), ins_note: null });
+  renderRegions();
+  try {
+    upsert('items', await db.setInsurance(id, 'requested'));
+    renderRegions(); Control.render();
+    toast('נרשם. עכשיו כתוב לקלוד במחשב שלך: ביטוחים');
+  } catch (e) { Object.assign(it, before); renderRegions(); toast(failMsg(e), true); }
+}
+
 async function act(fn, okMsg) {
   try { await fn(); renderRegions(); if (okMsg) toast(okMsg); } catch (e) { toast(failMsg(e), true); }
 }
@@ -462,6 +482,7 @@ function itemMenu(btn, item) {
   popMenu(btn, [
     { label: item.note ? 'ערוך הערה' : 'הוסף הערה', run: () => noteDialog(item) },
     { label: 'תזכורת חדשה', icon: I.bell, run: () => reminderDialog(item) },
+    ...(L.isInsuranceItem(item) && item.ins_status && !item.done ? [{ label: 'בטל בקשת ליד', run: () => confirmDialog('ביטול בקשת ליד', `לבטל את בקשת הליד של "${item.title}"? התגית תימחק, וגם תזכורות הביטוח שעוד לא נשלחו.`, 'בטל בקשה', async () => { upsert('items', await db.setInsurance(item.id, null)); renderRegions(); Control.render(); toast('הבקשה בוטלה'); }) }] : []),
     { label: 'הורד מהרשימה', run: () => act(async () => upsert('items', await db.setItemRemoved(item.id, true)), 'הפריט הורד מהרשימה של הלקוח') },
     ...(item.manual ? [{ label: 'מחק משימה', icon: I.trash, run: () => confirmDialog('מחיקת משימה', `למחוק את "${item.title}"?`, 'מחק', async () => { await db.deleteItem(item.id); S.items = S.items.filter((x) => x.id !== item.id); renderRegions(); }) }] : []),
   ]);
@@ -505,6 +526,7 @@ app.addEventListener('click', (e) => {
     case 'archive-view': S.archive = false; S.sel = null; return refresh();
     case 'toggle': return toggle(id);
     case 'remind': return reminderDialog(S.items.find((i) => i.id === id));
+    case 'ins-request': return insRequest(id);
     case 'item-menu': return itemMenu(b, S.items.find((i) => i.id === id));
     case 'restore': return act(async () => upsert('items', await db.setItemRemoved(id, false)), 'הפריט חזר לרשימה');
     case 'cancel-rem': return confirmDialog('ביטול תזכורת', 'לבטל את התזכורת הזו? היא לא תישלח.', 'בטל תזכורת', async () => { upsert('reminders', await db.cancelReminder(id)); renderRegions(); toast('התזכורת בוטלה'); });
@@ -621,7 +643,7 @@ function applyChange(table, type, row) {
     if (table === 'clients') { S.items = S.items.filter((x) => x.client_id !== row.id); S.reminders = S.reminders.filter((x) => x.client_id !== row.id); }
   } else upsert(table, row);
   clearTimeout(rerenderTimer);
-  rerenderTimer = setTimeout(() => (S.view === 'board' ? renderRegions() : null), 60);
+  rerenderTimer = setTimeout(() => { if (S.view === 'board') renderRegions(); if (table === 'items') Control.render(); }, 60);
 }
 function onLive(status) {
   const was = S.live;
@@ -647,6 +669,9 @@ async function boot() {
     Control.mountControl(null, {
       call: db.controlCall, toast, onCount: setWaiting,
       goto: (t) => setTab(t),
+      // ביטוחים שמחכים למי שמוצג ב"מחכה לך" (R18), ומעבר ללקוח בלחיצה
+      insWaiting: (name) => L.insWaiting(S.items, S.clients, name),
+      openClient: (id) => { S.sel = id; S.archive = false; S.view = 'board'; S.mobileOpen = true; S.addOpen = false; setTab('docs'); },
     });
     renderShell();
     db.subscribe(applyChange, onLive);

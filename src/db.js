@@ -49,7 +49,9 @@ const one = async (q) => must(await q.select().single());
 
 export const toggleItem = (id, done) => one(sb.from('items').update({ done }).eq('id', id));
 export const setItemRemoved = (id, removed) => one(sb.from('items').update({ removed }).eq('id', id));
-export const setItemNote = (id, note) => one(sb.from('items').update({ note: note.trim() || null }).eq('id', id));
+// ביטוח: מהאתר רק 'requested' (הקם ליד) או null (ביטול). מי ומתי – נקבעים בשרת.
+export const setInsurance = (id, status) => one(sb.from('items').update({ ins_status: status }).eq('id', id));
+export const setItemNote =(id, note) => one(sb.from('items').update({ note: note.trim() || null }).eq('id', id));
 export const deleteItem = async (id) => { must(await sb.from('items').delete().eq('id', id)); };
 export async function addManualItem(clientId, title, position) {
   return one(sb.from('items').insert({ client_id: clientId, title: title.trim(), manual: true, position }));

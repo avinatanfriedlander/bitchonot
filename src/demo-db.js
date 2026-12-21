@@ -33,6 +33,15 @@ seedClient('משפחת בן דוד', 'מחיר למשתכן', 'הפועלים', 
 const leviItems = items.filter((i) => i.client_id === levi);
 items.push({ id: uid(), client_id: levi, position: 999, title: 'לבקש נסח מעו״ד', optional: false, manual: true, removed: false, done: false, done_by: null, done_at: null, note: null });
 reminders.push({ id: uid(), item_id: leviItems[12].id, client_id: levi, recipient: 'avinatan', send_at: '2026-12-27T07:00:00Z', text: 'תזכורת', status: 'pending' });
+// ביטוחים לדוגמה: כל שורת ביטוח שעוד לא בוצעה פתוחה, ובשלוש הראשונות – שלושת המצבים
+const openIns = items.filter((i) => /^ביטוח (חיים|מבנה)/.test(i.title));
+openIns.forEach((i) => Object.assign(i, { done: false, done_by: null, done_at: null }));
+const insDemo = [
+  { ins_status: 'needs_id', ins_by: 'אבינתן פרידלנדר', ins_note: 'בוט מגדל – חיים' },
+  { ins_status: 'requested', ins_by: 'אבינתן פרידלנדר', ins_note: null },
+  { ins_status: 'sent', ins_by: 'רפאל', ins_note: 'מגדל + ישיר' },
+];
+insDemo.forEach((p, n) => openIns[n] && Object.assign(openIns[n], p, { ins_at: new Date(Date.now() - (n + 1) * 3600e3).toISOString() }));
 
 const patch = (arr, table, id, p) => {
   const row = arr.find((r) => r.id === id);
@@ -59,6 +68,9 @@ export async function toggleItem(id, done) {
   return patch(items, 'items', id, { done, done_by: done ? 'אבינתן פרידלנדר' : null, done_at: done ? new Date().toISOString() : null });
 }
 export async function setItemRemoved(id, removed) { return patch(items, 'items', id, { removed }); }
+export async function setInsurance(id, status) {
+  return patch(items, 'items', id, status ? { ins_status: status, ins_by: me.display_name, ins_at: new Date().toISOString(), ins_note: null } : { ins_status: null, ins_by: null, ins_at: null, ins_note: null });
+}
 export async function setItemNote(id, note) { return patch(items, 'items', id, { note: note.trim() || null }); }
 export async function deleteItem(id) {
   const i = items.findIndex((r) => r.id === id);

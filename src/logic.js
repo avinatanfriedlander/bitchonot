@@ -8,6 +8,42 @@ export function progress(items) {
   return { done, total, percent: Math.round((done / total) * 100), complete: done === total };
 }
 
+// רשימת הפריטים של לקוח: מה שעוד לא בוצע למעלה, מה שבוצע למטה. בתוך כל קבוצה – הסדר המקורי (רפאל 21.12.2026).
+export function openFirst(items) {
+  return [...(items || [])].sort((a, b) => (a.done ? 1 : 0) - (b.done ? 1 : 0) || (a.position ?? 0) - (b.position ?? 0));
+}
+
+// ===== ביטוחים: "הקם ליד" (רפאל 21.12.2026, PRD R15–R18) =====
+export function isInsuranceItem(item) { return /^ביטוח (חיים|מבנה)/.test(String(item?.title || '').trim()); }
+
+// התגית של שורת ביטוח, או null. meName – השם של מי שמחובר, כדי לכתוב "ביקשת" או "ביקש".
+export function insTag(item, meName = '') {
+  if (!item || item.done || !item.ins_status) return null;
+  const who = firstName(item.ins_by);
+  const note = item.ins_note ? ` · ${item.ins_note}` : '';
+  if (item.ins_status === 'requested') {
+    const verb = who && who === firstName(meName) ? 'ביקשת' : 'ביקש';
+    return { cls: 'ins-req', text: item.ins_at ? `${verb} · ${formatWho(who || 'לא ידוע', item.ins_at)}` : verb };
+  }
+  if (item.ins_status === 'needs_id') return { cls: 'ins-id', text: `צריך ת״ז${note}` };
+  if (item.ins_status === 'sent') {
+    const p = item.ins_at ? Object.fromEntries(whoFmt.formatToParts(new Date(item.ins_at)).map((x) => [x.type, x.value])) : null;
+    return { cls: 'ins-sent', text: `לידים נשלחו${p ? ` · ${p.day}.${p.month}` : ''}${note}` };
+  }
+  return null;
+}
+
+// שורות ביטוח שמחכות לאדם מסוים ("מחכה לך"): קודם "צריך ת״ז", אחר כך "ביקשת" – מהישן לחדש.
+export function insWaiting(items, clients, personName) {
+  const who = firstName(personName);
+  const live = new Map((clients || []).filter((c) => !c.archived).map((c) => [c.id, c]));
+  const rank = { needs_id: 0, requested: 1 };
+  return (items || [])
+    .filter((i) => !i.done && !i.removed && i.ins_status in rank && firstName(i.ins_by) === who && live.has(i.client_id))
+    .sort((a, b) => rank[a.ins_status] - rank[b.ins_status] || String(a.ins_at || '').localeCompare(String(b.ins_at || '')))
+    .map((i) => ({ item: i, client: live.get(i.client_id) }));
+}
+
 export function buildChecklist(templateRows) {
   return [...(templateRows || [])]
     .sort((a, b) => a.position - b.position)
@@ -130,3 +166,14 @@ export async function fetchAllPages(fetchPage, size = 1000) {
     if (page.length < size) return all;
   }
 }
+
+// הודעת וואטסאפ קבועה: אילו ביטחונות עוד חסרים ללקוח (רק פריטים פעילים שלא סומנו).
+export function missingMessage(clientName, items, now = new Date()) {
+  const date = now.toLocaleDateString('en-GB', { timeZone: 'Asia/Jerusalem' }).replace(/\//g, '.');
+  const open = items.filter((i) => !i.removed && !i.done);
+  const head = open.length
+    ? `${clientName} – ביטחונות שעוד חסרים (${open.length}):\n${open.map((i, n) => `${n + 1}. ${i.title}${i.optional ? ' (לפי הצורך)' : ''}`).join('\n')}`
+    : `${clientName} – כל הביטחונות התקבלו.`;
+  return `${head}\n\nנכון ל-${date}`;
+}
+export const whatsappUrl = (text) => `https://wa.me/?text=${encodeURIComponent(text)}`;
