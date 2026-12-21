@@ -98,6 +98,33 @@ test('insWaiting: only my open requests, red first, archived clients skipped', (
   assert.deepEqual(insWaiting(items, clients, 'אבינתן').map((x) => x.item.id), ['d']);
 });
 
+import { isSignItem, signTag } from '../src/logic.js';
+const SIGN = 'תשלומים המגיעים לנו לפי חוק המכר (ליווי לאומי) / התחייבות להסבת ערבות (ליווי אחר)';
+
+test('isSignItem: only the Leumi "תשלומים המגיעים / הסבת ערבות" row', () => {
+  assert.equal(isSignItem({ title: SIGN }), true);
+  assert.equal(isSignItem({ title: 'הסבת ערבות – דירה מקבלן' }), false);
+  assert.equal(isSignItem({ title: 'כתב התחייבות' }), false);
+});
+
+test('signTag: requested / ready / sent, nothing when done', () => {
+  const at = '2026-12-21T08:05:00Z';
+  assert.deepEqual(signTag({ ins_status: 'requested', ins_by: 'רפאל', ins_at: at }, 'רפאל'), { cls: 'ins-req', text: 'ביקשת · רפאל · 21.12 10:05' });
+  assert.deepEqual(signTag({ ins_status: 'ready', ins_note: 'התחייבות להסבת ערבות' }), { cls: 'ins-id', text: 'טיוטה מוכנה – לשלוח ללקוחות · התחייבות להסבת ערבות' });
+  assert.deepEqual(signTag({ ins_status: 'sent', ins_at: at, ins_note: 'תשלומים המגיעים' }), { cls: 'ins-sent', text: 'נשלח לחתימה · 21.12 · תשלומים המגיעים' });
+  assert.equal(signTag({ ins_status: 'ready', done: true }), null);
+});
+
+test('insWaiting: a ready sign draft is red (first) and marked kind=sign', () => {
+  const clients = [{ id: 'c1', name: 'כהן' }];
+  const items = [
+    { id: 'a', client_id: 'c1', title: 'ביטוח חיים', ins_status: 'requested', ins_by: 'רפאל', ins_at: '2026-12-21T08:00:00Z' },
+    { id: 'b', client_id: 'c1', title: SIGN, ins_status: 'ready', ins_by: 'רפאל', ins_at: '2026-12-21T09:00:00Z' },
+    { id: 'c', client_id: 'c1', title: SIGN, ins_status: 'sent', ins_by: 'רפאל' },
+  ];
+  assert.deepEqual(insWaiting(items, clients, 'רפאל').map((x) => `${x.item.id}:${x.kind}`), ['b:sign', 'a:ins']);
+});
+
 test('openFirst: open items on top, done items at the bottom, original order kept inside each group', () => {
   const items = [
     { id: 'a', position: 1, done: true }, { id: 'b', position: 2, done: false },
