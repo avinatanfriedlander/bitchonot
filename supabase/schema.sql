@@ -557,3 +557,47 @@ grant update (ins_status) on public.items to authenticated;
 -- הגרסה החיה של הפונקציות: items_stamp_ins, items_ins_cleanup (ראו במסד, pg_get_functiondef).
 alter table public.items drop constraint if exists items_ins_status_check;
 alter table public.items add constraint items_ins_status_check check (ins_status in ('requested','needs_id','ready','sent'));
+
+-- ===== על מי זה עכשיו + תוקף אישור עקרוני (רפאל 21.12.2026, PRD R21, R24) – מיגרציה owner_and_approval_expiry =====
+alter table public.items add column if not exists owner text
+  check (owner in ('לקוח', 'עו״ד', 'קבלן', 'בנקאי', 'רפאל', 'אבינתן'));
+grant update (owner) on public.items to authenticated;
+alter table public.clients add column if not exists approval_until date;
+grant update (approval_until) on public.clients to authenticated;
+-- תזכורת ברמת לקוח (לא שייכת לשורה)
+alter table public.reminders alter column item_id drop not null;
+alter table public.reminders drop constraint if exists reminders_kind_check;
+alter table public.reminders add constraint reminders_kind_check
+  check (kind in ('manual', 'ins-alert', 'ins-followup', 'approval-expiry'));
+-- כל שינוי בתוקף: מבטל תזכורת קודמת ויוצר אחת לרפאל, 10 ימים לפני ב-09:00 (אם כבר עבר – בעוד 2 דקות). פג / ארכיון / ריק → בלי תזכורת.
+create or replace function public.clients_approval_reminder()
+ returns trigger language plpgsql security definer set search_path to 'public'
+as $function$
+declare at_ timestamptz; left_ int;
+begin
+  if tg_op = 'UPDATE' and new.approval_until is not distinct from old.approval_until
+     and new.archived = old.archived then
+    return null;
+  end if;
+  update public.reminders set status = 'cancelled'
+   where client_id = new.id and kind = 'approval-expiry' and status = 'pending';
+  if new.approval_until is null or new.archived
+     or new.approval_until < (now() at time zone 'Asia/Jerusalem')::date then
+    return null;
+  end if;
+  at_ := ((new.approval_until - 10) + time '09:00') at time zone 'Asia/Jerusalem';
+  if at_ < now() then at_ := now() + interval '2 minutes'; end if;
+  left_ := new.approval_until - (at_ at time zone 'Asia/Jerusalem')::date;
+  insert into public.reminders (item_id, client_id, recipient, send_at, text, kind, created_by)
+  values (null, new.id, 'rafael', at_,
+    'תזכורת: ' || new.name || ' – האישור העקרוני בתוקף עד ' || to_char(new.approval_until, 'DD.MM.YY') ||
+    case when left_ > 0 then ' (עוד ' || left_ || ' ימים)' else ' (היום)' end ||
+    '. לבדוק ריביות / לבקש חידוש מהבנקאי.',
+    'approval-expiry', 'claude');
+  return null;
+end;
+$function$;
+revoke all on function public.clients_approval_reminder() from public, anon, authenticated;
+drop trigger if exists clients_approval_reminder on public.clients;
+create trigger clients_approval_reminder after insert or update on public.clients
+  for each row execute function public.clients_approval_reminder();
