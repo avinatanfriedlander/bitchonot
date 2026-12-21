@@ -550,3 +550,10 @@ create trigger items_ins_cleanup after update on public.items
 
 revoke execute on function public.items_stamp_ins(), public.items_ins_cleanup() from public, anon, authenticated;
 grant update (ins_status) on public.items to authenticated;
+
+-- ===== חתימה ירוקה מהלוח (רפאל 21.12.2026), migrations: sign_request_status + sign_followup_reminder =====
+-- ins_status מקבל גם 'ready' (קלוד הכין טיוטה בחתימה ירוקה). מהאתר מותר גם ready -> sent ("שלחתי ללקוחות").
+-- אחרי sent בשורת "תשלומים המגיעים לנו…": תזכורת ins-followup אחת, 2 ימי עבודה (א'-ה') ב-09:00 שעון ישראל, למי שביקש.
+-- הגרסה החיה של הפונקציות: items_stamp_ins, items_ins_cleanup (ראו במסד, pg_get_functiondef).
+alter table public.items drop constraint if exists items_ins_status_check;
+alter table public.items add constraint items_ins_status_check check (ins_status in ('requested','needs_id','ready','sent'));
