@@ -202,3 +202,18 @@ test('dueState: overdue / soon / later', () => {
   assert.equal(dueState('2027-01-10', today), 'later');
   assert.equal(dueState(null, today), '');
 });
+
+import { approvalState, OWNERS } from '../src/logic.js';
+
+test('approvalState: late / soon (10 days or less) / later / empty', () => {
+  const today = new Date(2026, 11, 21);
+  assert.equal(approvalState('2026-12-20', today), 'late');
+  assert.equal(approvalState('2026-12-21', today), 'soon');
+  assert.equal(approvalState('2026-12-31', today), 'soon');
+  assert.equal(approvalState('2027-01-01', today), 'later');
+  assert.equal(approvalState(null, today), '');
+});
+
+test('OWNERS: the six people/sides, Rafael instead of "office"', () => {
+  assert.deepEqual(OWNERS, ['לקוח', 'עו״ד', 'קבלן', 'בנקאי', 'רפאל', 'אבינתן']);
+});
