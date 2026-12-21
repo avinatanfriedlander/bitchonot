@@ -26,22 +26,39 @@ export function insTag(item, meName = '') {
     return { cls: 'ins-req', text: item.ins_at ? `${verb} · ${formatWho(who || 'לא ידוע', item.ins_at)}` : verb };
   }
   if (item.ins_status === 'needs_id') return { cls: 'ins-id', text: `צריך ת״ז${note}` };
-  if (item.ins_status === 'sent') {
-    const p = item.ins_at ? Object.fromEntries(whoFmt.formatToParts(new Date(item.ins_at)).map((x) => [x.type, x.value])) : null;
-    return { cls: 'ins-sent', text: `לידים נשלחו${p ? ` · ${p.day}.${p.month}` : ''}${note}` };
-  }
+  if (item.ins_status === 'sent') return { cls: 'ins-sent', text: `לידים נשלחו${dayMonth(item.ins_at)}${note}` };
   return null;
 }
 
-// שורות ביטוח שמחכות לאדם מסוים ("מחכה לך"): קודם "צריך ת״ז", אחר כך "ביקשת" – מהישן לחדש.
+const dayMonth = (at) => {
+  if (!at) return '';
+  const p = Object.fromEntries(whoFmt.formatToParts(new Date(at)).map((x) => [x.type, x.value]));
+  return ` · ${p.day}.${p.month}`;
+};
+
+// ===== חתימה ירוקה: "הכן חתימה ירוקה" (רפאל 21.12.2026) =====
+// השורה של לאומי: "תשלומים המגיעים לנו לפי חוק המכר (ליווי לאומי) / התחייבות להסבת ערבות (ליווי אחר)".
+// קלוד בוחר את הטופס לפי מה שלאומי שלח ב"בטחונות לווים", מכין סבב בחתימה ירוקה כטיוטה, ורפאל שולח בעצמו.
+export function isSignItem(item) { return /^תשלומים המגיעים לנו/.test(String(item?.title || '').trim()); }
+
+export function signTag(item, meName = '') {
+  if (!item || item.done || !item.ins_status) return null;
+  const note = item.ins_note ? ` · ${item.ins_note}` : '';
+  if (item.ins_status === 'requested') return insTag(item, meName);
+  if (item.ins_status === 'ready') return { cls: 'ins-id', text: `טיוטה מוכנה – לשלוח ללקוחות${note}` };
+  if (item.ins_status === 'sent') return { cls: 'ins-sent', text: `נשלח לחתימה${dayMonth(item.ins_at)}${note}` };
+  return null;
+}
+
+// שורות שמחכות לאדם מסוים ("מחכה לך"): קודם אדום (צריך ת״ז / טיוטה מוכנה לשליחה), אחר כך "ביקשת" – מהישן לחדש.
 export function insWaiting(items, clients, personName) {
   const who = firstName(personName);
   const live = new Map((clients || []).filter((c) => !c.archived).map((c) => [c.id, c]));
-  const rank = { needs_id: 0, requested: 1 };
+  const rank = { needs_id: 0, ready: 0, requested: 1 };
   return (items || [])
     .filter((i) => !i.done && !i.removed && i.ins_status in rank && firstName(i.ins_by) === who && live.has(i.client_id))
     .sort((a, b) => rank[a.ins_status] - rank[b.ins_status] || String(a.ins_at || '').localeCompare(String(b.ins_at || '')))
-    .map((i) => ({ item: i, client: live.get(i.client_id) }));
+    .map((i) => ({ item: i, client: live.get(i.client_id), kind: isSignItem(i) ? 'sign' : 'ins' }));
 }
 
 export function buildChecklist(templateRows) {

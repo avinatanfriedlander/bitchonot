@@ -61,10 +61,13 @@ export async function load() {
 }
 const insList = () => opts?.insWaiting?.(S.viewAs || S.me) || [];
 export const waitingCount = () => (S.data ? parts().total : 0) + insList().length;
-// שורות ביטוח מלוח הבטחונות: אדום = צריך להקליד ת״ז, כתום = ביקשת וקלוד עוד לא טיפל
-function insCard({ item, client }) {
-  const red = item.ins_status === 'needs_id';
-  const what = red ? `צריך להקליד ת״ז${item.ins_note ? ' · ' + item.ins_note : ''}` : 'ביקשת ליד. כתוב לקלוד במחשב שלך: ביטוחים';
+// שורות ביטוח וחתימה ירוקה מלוח הבטחונות: אדום = מחכה לפעולה שלך, כתום = ביקשת וקלוד עוד לא טיפל
+function insCard({ item, client, kind }) {
+  const red = item.ins_status === 'needs_id' || item.ins_status === 'ready';
+  const note = item.ins_note ? ' · ' + item.ins_note : '';
+  const what = kind === 'sign'
+    ? (red ? `טיוטה מוכנה בחתימה ירוקה – לשלוח ללקוחות${note}, ואז ללחוץ "שלחתי ללקוחות"` : 'ביקשת חתימה ירוקה. כתוב לקלוד במחשב שלך: חתימות')
+    : (red ? `צריך להקליד ת״ז${note}` : 'ביקשת ליד. כתוב לקלוד במחשב שלך: ביטוחים');
   return `<div class="k-card"><div class="k-row"><button class="k-name k-link" type="button" data-kins="${esc(client.id)}">${esc(client.name)}</button>` +
     `<span class="k-tag ${red ? 'late' : ''}">${esc(item.title)}</span><span class="k-tag">${esc(K.since(item.ins_at))}</span></div>` +
     `<p class="k-text">${esc(what)}</p></div>`;
@@ -135,7 +138,7 @@ function viewWaiting() {
   return `<p class="k-hello">${total ? `יש ${total} דברים שמחכים ל${esc(S.viewAs)}` : `אין כרגע שום דבר שמחכה ל${esc(S.viewAs)}`}</p>` +
     `<p class="k-sub">מהישן לחדש${upd && !isNaN(upd) ? '. עודכן ב-' + upd.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' }) : ''}. דחוף = מסומן "דחוף" בעמודה "תיעדוף יומי" בגיליון.</p>` +
     errBox() +
-    (ins.length ? `<h2>ביטוחים <small>מלוח הבטחונות. אדום = צריך להקליד ת״ז</small></h2>` + ins.map(insCard).join('') : '') +
+    (ins.length ? `<h2>ביטוחים וחתימות <small>מלוח הבטחונות. אדום = מחכה לפעולה שלך</small></h2>` + ins.map(insCard).join('') : '') +
     taskBox() +
     sec('שאלות, החלטות ואישורים', 'מקלוד. אחרי שעונים, זה יורד מהרשימה', w.mine, pendingCard) +
     sec('דחופים', 'מסומנים "דחוף" בגיליון. לשנות: לחיצה על התיק', w.urgent, (c) => clientCard(c, '', true)) +

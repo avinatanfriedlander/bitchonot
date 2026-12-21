@@ -302,7 +302,8 @@ function itemHtml(i) {
   const past = rems.filter((r) => r.status === 'sent' || r.status === 'failed').slice(-1);
   const sub = [i.done && i.done_by ? esc(L.formatWho(L.firstName(i.done_by), i.done_at)) : '', i.note ? esc(i.note) : ''].filter(Boolean);
   const ins = L.isInsuranceItem(i) && !i.done && !i.removed;
-  const insT = ins ? L.insTag(i, S.me.display_name) : null;
+  const sign = L.isSignItem(i) && !i.done && !i.removed;
+  const insT = ins ? L.insTag(i, S.me.display_name) : sign ? L.signTag(i, S.me.display_name) : null;
   const tags = [insT ? `<span class="tag ins ${insT.cls}">${esc(insT.text)}</span>` : '',
     i.optional ? '<span class="tag">לפי הצורך</span>' : '', i.manual ? '<span class="tag">ידני</span>' : '',
     ...past.filter((r) => (r.kind || 'manual') === 'manual').map((r) => `<span class="tag rem ${r.status}">${esc(L.reminderLabel(r))}</span>`)].filter(Boolean);
@@ -313,6 +314,8 @@ function itemHtml(i) {
       ${tags.length ? `<div class="itags">${tags.join('')}</div>` : ''}</div>
     <div class="iside">
       ${ins && !i.ins_status ? `<button class="btn ins-btn" data-act="ins-request" data-id="${i.id}" aria-label="הקם ליד: ${esc(i.title)}">הקם ליד</button>` : ''}
+      ${sign && !i.ins_status ? `<button class="btn ins-btn" data-act="sign-request" data-id="${i.id}" aria-label="הכן חתימה ירוקה: ${esc(i.title)}">הכן חתימה ירוקה</button>` : ''}
+      ${sign && i.ins_status === 'ready' ? `<button class="btn ins-btn" data-act="sign-sent" data-id="${i.id}" aria-label="שלחתי ללקוחות: ${esc(i.title)}">שלחתי ללקוחות</button>` : ''}
       ${open.map((r) => r.status === 'pending'
         ? `<button class="tag rem" data-act="cancel-rem" data-id="${r.id}" title="לחצו כדי לבטל">${I.bell}${esc(L.reminderLabel(r))}</button>`
         : `<span class="tag rem" title="כבר בתור הוואטסאפ, אי אפשר לבטל">${I.bell}${esc(L.reminderLabel(r))} · בתור</span>`).join('')}
@@ -460,17 +463,19 @@ async function toggle(id) {
   catch (e) { Object.assign(it, before); renderRegions(); toast(failMsg(e), true); }
 }
 
-// "הקם ליד": מסמן מיד, ואם השמירה נכשלה – מחזיר כמו שהיה
-async function insRequest(id) {
+// "הקם ליד" / "הכן חתימה ירוקה" / "שלחתי ללקוחות": מסמן מיד, ואם השמירה נכשלה – מחזיר כמו שהיה
+async function insRequest(id, status = 'requested', okMsg = 'נרשם. עכשיו כתוב לקלוד במחשב שלך: ביטוחים') {
   const it = S.items.find((i) => i.id === id);
-  if (!it || it.ins_status) return;
+  if (!it || (status === 'requested' ? it.ins_status : it.ins_status !== 'ready')) return;
   const before = { ins_status: it.ins_status, ins_by: it.ins_by, ins_at: it.ins_at, ins_note: it.ins_note };
-  Object.assign(it, { ins_status: 'requested', ins_by: S.me.display_name, ins_at: new Date().toISOString(), ins_note: null });
+  Object.assign(it, status === 'requested'
+    ? { ins_status: 'requested', ins_by: S.me.display_name, ins_at: new Date().toISOString(), ins_note: null }
+    : { ins_status: status, ins_at: new Date().toISOString() });
   renderRegions();
   try {
-    upsert('items', await db.setInsurance(id, 'requested'));
+    upsert('items', await db.setInsurance(id, status));
     renderRegions(); Control.render();
-    toast('נרשם. עכשיו כתוב לקלוד במחשב שלך: ביטוחים');
+    toast(okMsg);
   } catch (e) { Object.assign(it, before); renderRegions(); toast(failMsg(e), true); }
 }
 
@@ -483,6 +488,7 @@ function itemMenu(btn, item) {
     { label: item.note ? 'ערוך הערה' : 'הוסף הערה', run: () => noteDialog(item) },
     { label: 'תזכורת חדשה', icon: I.bell, run: () => reminderDialog(item) },
     ...(L.isInsuranceItem(item) && item.ins_status && !item.done ? [{ label: 'בטל בקשת ליד', run: () => confirmDialog('ביטול בקשת ליד', `לבטל את בקשת הליד של "${item.title}"? התגית תימחק, וגם תזכורות הביטוח שעוד לא נשלחו.`, 'בטל בקשה', async () => { upsert('items', await db.setInsurance(item.id, null)); renderRegions(); Control.render(); toast('הבקשה בוטלה'); }) }] : []),
+    ...(L.isSignItem(item) && item.ins_status && !item.done ? [{ label: 'בטל בקשת חתימה', run: () => confirmDialog('ביטול בקשת חתימה', `לבטל את בקשת החתימה הירוקה של "${item.title}"? התגית תימחק. טיוטה שכבר הוכנה בחתימה ירוקה נשארת שם.`, 'בטל בקשה', async () => { upsert('items', await db.setInsurance(item.id, null)); renderRegions(); Control.render(); toast('הבקשה בוטלה'); }) }] : []),
     { label: 'הורד מהרשימה', run: () => act(async () => upsert('items', await db.setItemRemoved(item.id, true)), 'הפריט הורד מהרשימה של הלקוח') },
     ...(item.manual ? [{ label: 'מחק משימה', icon: I.trash, run: () => confirmDialog('מחיקת משימה', `למחוק את "${item.title}"?`, 'מחק', async () => { await db.deleteItem(item.id); S.items = S.items.filter((x) => x.id !== item.id); renderRegions(); }) }] : []),
   ]);
@@ -527,6 +533,8 @@ app.addEventListener('click', (e) => {
     case 'toggle': return toggle(id);
     case 'remind': return reminderDialog(S.items.find((i) => i.id === id));
     case 'ins-request': return insRequest(id);
+    case 'sign-request': return insRequest(id, 'requested', 'נרשם. עכשיו כתוב לקלוד במחשב שלך: חתימות');
+    case 'sign-sent': return insRequest(id, 'sent', 'סומן שנשלח ללקוחות לחתימה');
     case 'item-menu': return itemMenu(b, S.items.find((i) => i.id === id));
     case 'restore': return act(async () => upsert('items', await db.setItemRemoved(id, false)), 'הפריט חזר לרשימה');
     case 'cancel-rem': return confirmDialog('ביטול תזכורת', 'לבטל את התזכורת הזו? היא לא תישלח.', 'בטל תזכורת', async () => { upsert('reminders', await db.cancelReminder(id)); renderRegions(); toast('התזכורת בוטלה'); });
