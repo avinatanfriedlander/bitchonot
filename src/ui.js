@@ -248,18 +248,13 @@ function emptyHtml() {
   return `<div class="empty"><h3>עוד אין לקוחות בלוח</h3><p>מוסיפים לקוח, בוחרים סוג עסקה ובנק, ורשימת המסמכים נוצרת לבד.</p><button class="btn primary" data-act="new-client">${I.plus}לקוח חדש</button></div>`;
 }
 
-function dueTag(c) {
-  if (!c.due_date) return '';
-  const st = L.dueState(c.due_date);
-  return `<span class="tag due ${st}">${st === 'late' ? 'ביצוע עבר: ' : 'ביצוע: '}${esc(L.dueLabel(c.due_date))}</span>`;
-}
-// תוקף אישור עקרוני. בכרטיס – רק כשנשארו 10 ימים או פחות; בפרטי הלקוח – תמיד.
-function approvalTag(c, always = false) {
-  if (!c.approval_until) return '';
-  const st = L.approvalState(c.approval_until);
-  if (!always && st === 'later') return '';
-  const cls = st === 'late' ? 'late' : st === 'soon' ? 'soon' : 'later';
-  return `<span class="tag due ${cls}">${st === 'late' ? 'אישור עקרוני פג: ' : 'אישור עקרוני עד '}${esc(L.dueLabel(c.approval_until))}</span>`;
+// תאריך ביצוע + תוקף אישור עקרוני – תיבה אחת עם שני חלקים, כדי לראות אותם יחד.
+function datesBox(c) {
+  const dSt = c.due_date ? L.dueState(c.due_date) : 'none';
+  const aSt = c.approval_until ? L.approvalState(c.approval_until) : 'none';
+  const due = c.due_date ? `${dSt === 'late' ? 'ביצוע עבר: ' : 'ביצוע: '}${esc(L.dueLabel(c.due_date))}` : 'ביצוע: —';
+  const appr = c.approval_until ? `${aSt === 'late' ? 'אישור עקרוני פג: ' : 'אישור עקרוני עד '}${esc(L.dueLabel(c.approval_until))}` : 'אישור עקרוני: —';
+  return `<div class="dates"><span class="seg ${dSt}">${due}</span><span class="seg ${aSt}">${appr}</span></div>`;
 }
 
 function cardHtml(c) {
@@ -269,7 +264,8 @@ function cardHtml(c) {
     <h3>${esc(c.name)}</h3>
     <div class="meta">${metaLine(c)}</div>
     <div class="prog"><div class="bar" aria-hidden="true"><i style="width:${p.percent ?? 0}%"></i></div><span class="pct">${p.percent === null ? '—' : `${p.percent}%`}</span></div>
-    <div class="foot">${p.complete ? '<span class="tag done">הושלם</span>' : p.total === 0 ? '<span class="meta">אין פריטים פעילים</span>' : `<span class="meta">עוד ${missing} ${missing === 1 ? 'מסמך חסר' : 'מסמכים חסרים'}</span>`}${dueTag(c)}${approvalTag(c)}</div>
+    <div class="foot">${p.complete ? '<span class="tag done">הושלם</span>' : p.total === 0 ? '<span class="meta">אין פריטים פעילים</span>' : `<span class="meta">עוד ${missing} ${missing === 1 ? 'מסמך חסר' : 'מסמכים חסרים'}</span>`}</div>
+    ${datesBox(c)}
   </button>`;
 }
 
@@ -288,7 +284,7 @@ function detailHtml(c) {
   const p = L.progress(items);
   return `
   <button class="link quiet back" data-act="back">${I.back}חזרה ללקוחות</button>
-  <div class="dhead"><div><h2>${esc(c.name)}</h2><div class="meta">${metaLine(c)}</div>${dueTag(c)}${approvalTag(c, true)}</div>${ringHtml(p)}</div>
+  <div class="dhead"><div><h2>${esc(c.name)}</h2><div class="meta">${metaLine(c)}</div>${datesBox(c)}</div>${ringHtml(p)}</div>
   <div class="dactions">
     <a class="link wa" href="${esc(L.whatsappUrl(L.missingMessage(c.name, active)))}" target="_blank" rel="noopener">${I.send}שלח לוואטסאפ מה חסר</a>
     <button class="link quiet" data-act="edit-client">ערוך פרטים</button>
