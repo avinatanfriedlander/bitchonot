@@ -103,6 +103,9 @@ const SIGN = 'תשלומים המגיעים לנו לפי חוק המכר (לי�
 
 test('isSignItem: only the Leumi "תשלומים המגיעים / הסבת ערבות" row', () => {
   assert.equal(isSignItem({ title: SIGN }), true);
+  assert.equal(isSignItem({ title: 'תשלומים המגיעים לנו לפי חוק המכר (ליווי לאומי)' }), true);
+  assert.equal(isSignItem({ title: 'התחייבות להסבת ערבות (ליווי בנק אחר)' }), true);
+  assert.equal(isSignItem({ title: 'התחייבות להמצאת ערבות' }), false);
   assert.equal(isSignItem({ title: 'הסבת ערבות – דירה מקבלן' }), false);
   assert.equal(isSignItem({ title: 'כתב התחייבות' }), false);
 });
