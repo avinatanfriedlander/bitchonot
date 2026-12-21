@@ -11,13 +11,13 @@ test('missingMessage lists only open active items, numbered, with the date', () 
     { title: 'נסח טאבו', done: false, removed: true },
     { title: 'שמאות', done: false, removed: false, optional: true },
   ];
-  assert.equal(missingMessage('ערן והודיה כהן', items, now),
-    'ערן והודיה כהן – ביטחונות שעוד חסרים (2):\n1. אישור זכויות\n2. שמאות (לפי הצורך)\n\nנכון ל-21.12.2026');
+  assert.equal(missingMessage('משפחת דוגמה', items, now),
+    'משפחת דוגמה – ביטחונות שעוד חסרים (2):\n1. אישור זכויות\n2. שמאות (לפי הצורך)\n\nנכון ל-21.12.2026');
 });
 
 test('missingMessage when nothing is missing says everything arrived', () => {
-  assert.equal(missingMessage('משפחת פרץ', [{ title: 'א', done: true, removed: false }], now),
-    'משפחת פרץ – כל הביטחונות התקבלו.\n\nנכון ל-21.12.2026');
+  assert.equal(missingMessage('משפחת ניסיון', [{ title: 'א', done: true, removed: false }], now),
+    'משפחת ניסיון – כל הביטחונות התקבלו.\n\nנכון ל-21.12.2026');
 });
 
 test('whatsappUrl opens WhatsApp with the text and no fixed recipient', () => {
