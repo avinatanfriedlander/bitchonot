@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   progress, buildChecklist, sortClients, matchesSearch, dueState,
-  defaultReminderText, toCsv, formatWho,
+  defaultReminderText, toCsv, formatWho, isLawyerItem, signedNote,
 } from '../src/logic.js';
 
 const mk = (n, f = () => ({})) => Array.from({ length: n }, (_, i) => ({ done: false, removed: false, ...f(i) }));
@@ -235,4 +235,20 @@ test('approvalState: late / soon (10 days or less) / later / empty', () => {
 
 test('OWNERS: the seven people/sides, Rafael instead of "office"', () => {
   assert.deepEqual(OWNERS, ['לקוח', 'עו״ד', 'קבלן', 'רמ״י', 'בנקאי', 'רפאל', 'אבינתן']);
+});
+
+test('איך חותמים: only affidavit / notary power of attorney, only Discount and Mizrahi', () => {
+  const d = { bank: 'דיסקונט' }, m = { bank: 'מזרחי טפחות' };
+  assert.equal(isLawyerItem({ title: 'תצהיר דירה יחידה' }, d), true);
+  assert.equal(isLawyerItem({ title: 'ייפוי כוח נוטריוני / בלתי חוזר + אימות' }, m), true);
+  assert.equal(isLawyerItem({ title: 'תצהיר דירה יחידה' }, { bank: 'לאומי' }), false);
+  assert.equal(isLawyerItem({ title: 'תצהיר תמיכה – מימון מעל 50%' }, d), false);
+});
+
+test('signedNote keeps the old note and replaces a previous choice', () => {
+  assert.equal(signedNote(null, 'branch'), 'ייחתם בסניף מול עו״ד');
+  const a = signedNote('21.12: לבקש צילום', 'branch');
+  assert.equal(a, 'ייחתם בסניף מול עו״ד | 21.12: לבקש צילום');
+  assert.equal(signedNote(a, 'client'), 'נחתם אצל עו״ד של הלקוח | 21.12: לבקש צילום');
+  assert.equal(signedNote('א'.repeat(300), 'client').length, 300);
 });
