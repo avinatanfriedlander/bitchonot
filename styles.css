@@ -114,6 +114,12 @@ button.tag.rem { border: 1px solid #FFD8BC; }
 .bell { border: 0; background: none; min-height: 44px; padding: 0 6px; display: inline-flex; align-items: center; gap: 6px; color: var(--navy); font-weight: 600; }
 .more { border: 0; background: none; width: 40px; height: 44px; border-radius: 10px; color: var(--muted); display: grid; place-items: center; }
 .more:hover, .bell:hover { background: var(--soft); border-radius: 10px; }
+/* גרירת משימות למעלה ולמטה (רפאל 22.12.2026, PRD R28) */
+.grip { border: 0; background: none; width: 32px; height: 44px; flex: none; margin: -3px 0 0; margin-inline: -8px -10px; padding: 0; border-radius: 10px; color: #A9A5BB; display: grid; place-items: center; cursor: grab; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.grip:hover { background: var(--soft); color: var(--purple); }
+.item.dragging { position: relative; z-index: 5; background: #fff; border-top-color: transparent; border-radius: 12px; box-shadow: 0 10px 28px rgba(45, 54, 131, .2); }
+.item.dragging .grip { color: var(--orange); }
+body.is-dragging, body.is-dragging * { cursor: grabbing !important; -webkit-user-select: none; user-select: none; }
 .add-row { border-top: 1px solid var(--line); padding-top: 8px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .add-row input { flex: 1; min-width: 180px; height: 46px; border: 1px solid var(--line); border-radius: 12px; padding: 0 12px; }
 details.removed { margin-top: 8px; border-top: 1px solid var(--line); padding-top: 8px; }
