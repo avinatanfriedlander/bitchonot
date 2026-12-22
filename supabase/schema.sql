@@ -667,3 +667,70 @@ create trigger items_eligibility_receipt_upd after update on public.items for ea
 create trigger items_eligibility_receipt_ins after insert on public.items for each row
   when (new.title like 'הזמנת תעודת זכאות%' and new.done)
   execute function public.items_eligibility_receipt();
+
+-- ===== מסמך שדורש עורך דין + "איך חותמים?" (רפאל 22.12.2026, PRD R30) =====
+create or replace function public.signed_at_branch(p_note text) returns boolean language sql immutable set search_path to '' as $$
+  -- הבחירה "עו״ד של הלקוח" בכפתור "איך חותמים?" גוברת על הערה ישנה שמזכירה סניף
+  select coalesce(p_note, '') like '%בסניף%' and coalesce(p_note, '') not like '%נחתם אצל עו״ד של הלקוח%';
+$$;
+create or replace function public.open_lawyer_followup(p_item uuid)
+returns void language plpgsql security definer set search_path to 'public'
+as $function$
+declare
+  i public.items; r public.items; v_bank text; doc text; t text; n text; at_branch boolean;
+begin
+  select * into i from public.items where id = p_item;
+  select bank into v_bank from public.clients where id = i.client_id;
+  if i.id is null or i.removed or not i.done or v_bank not in ('דיסקונט', 'מזרחי טפחות') then return; end if;
+  doc := case when i.title like 'תצהיר דירה%' then 'תצהיר דירה' else 'ייפוי כוח נוטריוני' end;
+  at_branch := public.signed_at_branch(i.note);
+  if at_branch then
+    t := 'לדאוג שעורך דין יגיע לסניף'; n := doc;           -- משימה אחת ללקוח, גם לשני המסמכים
+  else
+    t := 'לוודא שהמקור הגיע לבנק – ' || doc; n := 'נחתם אצל עו״ד מטעם הלקוח';
+  end if;
+  select * into r from public.items where client_id = i.client_id and title = t order by removed, position limit 1;
+  if r.id is null then
+    update public.items set position = position + 1 where client_id = i.client_id and position > i.position;
+    insert into public.items (client_id, position, title, owner, note) values (i.client_id, i.position + 1, t, 'רפאל', n);
+  elsif r.removed then
+    update public.items set removed = false, note = n where id = r.id;
+  elsif at_branch and not r.done and coalesce(r.note, '') not like '%' || doc || '%' then
+    update public.items set note = left(concat_ws(' + ', r.note, doc), 300) where id = r.id;
+  end if;
+end;
+$function$;
+create or replace function public.items_lawyer_followup()
+returns trigger language plpgsql security definer set search_path to 'public'
+as $function$
+declare doc text; was boolean; now_b boolean;
+begin
+  doc := case when new.title like 'תצהיר דירה%' then 'תצהיר דירה' else 'ייפוי כוח נוטריוני' end;
+  if tg_op = 'INSERT' then perform public.open_lawyer_followup(new.id); return null; end if;
+  was := public.signed_at_branch(old.note);
+  now_b := public.signed_at_branch(new.note);
+  if old.done and (not new.done or was <> now_b) then
+    -- הסימון בוטל, או שהתברר שחותמים במקום אחר: מסתירים רק משימה שאיש לא נגע בה
+    if was then
+      update public.items set removed = true
+       where client_id = new.client_id and title = 'לדאוג שעורך דין יגיע לסניף' and not done and note = doc;
+      update public.items set note = case when note like doc || ' + %' then substr(note, length(doc) + 4) else replace(note, ' + ' || doc, '') end
+       where client_id = new.client_id and title = 'לדאוג שעורך דין יגיע לסניף' and not done and not removed and note like '%' || doc || '%';
+    else
+      update public.items set removed = true
+       where client_id = new.client_id and title = 'לוודא שהמקור הגיע לבנק – ' || doc and not done and note = 'נחתם אצל עו״ד מטעם הלקוח';
+    end if;
+  end if;
+  if new.done and (not old.done or was <> now_b) then perform public.open_lawyer_followup(new.id); end if;
+  return null;
+end;
+$function$;
+revoke all on function public.signed_at_branch(text) from public, anon, authenticated;
+revoke all on function public.open_lawyer_followup(uuid) from public, anon, authenticated;
+revoke all on function public.items_lawyer_followup() from public, anon, authenticated;
+create trigger items_lawyer_followup_upd after update on public.items for each row
+  when ((new.title like 'תצהיר דירה%' or new.title like 'ייפוי כוח נוטריוני%') and (new.done is distinct from old.done or (new.done and new.note is distinct from old.note)))
+  execute function public.items_lawyer_followup();
+create trigger items_lawyer_followup_ins after insert on public.items for each row
+  when (new.done and (new.title like 'תצהיר דירה%' or new.title like 'ייפוי כוח נוטריוני%'))
+  execute function public.items_lawyer_followup();
