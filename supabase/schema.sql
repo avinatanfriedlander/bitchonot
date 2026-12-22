@@ -628,3 +628,7 @@ end;
 $$;
 revoke execute on function public.reorder_items(uuid, uuid[]) from public, anon;
 grant execute on function public.reorder_items(uuid, uuid[]) to authenticated;
+
+-- ===== תגית "אצל רמ״י" (רפאל 22.12.2026, PRD R21) – מיגרציה owner_add_rmi =====
+alter table public.items drop constraint items_owner_check;
+alter table public.items add constraint items_owner_check check (owner in ('לקוח', 'עו״ד', 'קבלן', 'רמ״י', 'בנקאי', 'רפאל', 'אבינתן'));
