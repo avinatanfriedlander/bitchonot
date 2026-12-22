@@ -65,7 +65,7 @@ test('formatWho uses Israel time', () => {
   assert.equal(formatWho('רפאל', '2026-12-20T12:03:00Z'), 'רפאל · 20.12 14:03');
 });
 
-import { reminderLabel, statsFor, initials, firstName, openFirst, isInsuranceItem, insTag, insWaiting } from '../src/logic.js';
+import { reminderLabel, statsFor, initials, firstName, openFirst, reorder, moveId, isInsuranceItem, insTag, insWaiting } from '../src/logic.js';
 
 test('isInsuranceItem: only life and building insurance rows', () => {
   assert.equal(isInsuranceItem({ title: 'ביטוח חיים' }), true);
@@ -135,6 +135,25 @@ test('openFirst: open items on top, done items at the bottom, original order kep
   ];
   assert.deepEqual(openFirst(items).map((i) => i.id), ['b', 'd', 'a', 'c']);
   assert.deepEqual(items.map((i) => i.id), ['a', 'b', 'c', 'd']);
+});
+
+test('reorder: moved rows share the slots they had, other rows stay, positions become 1..N', () => {
+  const items = [
+    { id: 'a', position: 1 }, { id: 'x', position: 2, done: true }, { id: 'b', position: 50 }, { id: 'c', position: 50 }, { id: 'd', position: 999 },
+  ];
+  assert.deepEqual([...reorder(items, ['d', 'a', 'b', 'c'])], [['d', 1], ['x', 2], ['a', 3], ['b', 4], ['c', 5]]);
+  assert.deepEqual([...reorder(items, ['c', 'nope', 'b'])], [['a', 1], ['x', 2], ['c', 3], ['b', 4], ['d', 5]]);
+});
+
+test('moveId: up, down, top, and null at the edges', () => {
+  const ids = ['a', 'b', 'c'];
+  assert.deepEqual(moveId(ids, 'c', -1), ['a', 'c', 'b']);
+  assert.deepEqual(moveId(ids, 'a', 1), ['b', 'a', 'c']);
+  assert.deepEqual(moveId(ids, 'c', 'top'), ['c', 'a', 'b']);
+  assert.equal(moveId(ids, 'a', -1), null);
+  assert.equal(moveId(ids, 'a', 'top'), null);
+  assert.equal(moveId(ids, 'c', 1), null);
+  assert.equal(moveId(ids, 'z', 1), null);
 });
 
 // 20.12.2026 is a Sunday. 10:00 Israel = 08:00Z
