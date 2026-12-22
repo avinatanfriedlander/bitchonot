@@ -13,6 +13,26 @@ export function openFirst(items) {
   return [...(items || [])].sort((a, b) => (a.done ? 1 : 0) - (b.done ? 1 : 0) || (a.position ?? 0) - (b.position ?? 0));
 }
 
+// גרירת משימות (רפאל 22.12.2026, PRD R28): ids = המשימות שהוזזו, בסדר החדש. הן מתחלקות ביניהן במקומות שכבר היו להן,
+// וכל שאר השורות נשארות במקומן. מחזיר מפה id → position (1..N). אותו חישוב בדיוק נעשה בשרת (reorder_items).
+export function reorder(items, ids) {
+  const cur = [...(items || [])].sort((a, b) => a.position - b.position || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).map((i) => i.id);
+  const moved = [...new Set(ids)].filter((id) => cur.includes(id));
+  const set = new Set(moved);
+  let k = 0;
+  return new Map(cur.map((id, n) => [set.has(id) ? moved[k++] : id, n + 1]));
+}
+
+// הזזה של שורה אחת מעלה (-1), מטה (+1) או לראש הרשימה ('top'). מחזיר את הסדר החדש, או null כשאין לאן לזוז.
+export function moveId(ids, id, to) {
+  const from = ids.indexOf(id);
+  const target = to === 'top' ? 0 : from + to;
+  if (from < 0 || target === from || target < 0 || target >= ids.length) return null;
+  const out = ids.filter((x) => x !== id);
+  out.splice(target, 0, id);
+  return out;
+}
+
 // ===== ביטוחים: "הקם ליד" (רפאל 21.12.2026, PRD R15–R18) =====
 export function isInsuranceItem(item) { return /^ביטוח (חיים|מבנה)/.test(String(item?.title || '').trim()); }
 

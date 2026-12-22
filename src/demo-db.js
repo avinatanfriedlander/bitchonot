@@ -1,6 +1,7 @@
 // מצב הדגמה לבדיקת המראה בלבד: נתונים לדוגמה בזיכרון, בלי ענן.
 // נטען רק במחשב המקומי (localhost) עם ?demo בכתובת. לא נשמר כלום.
 import { buildTemplateSeed } from './templates.js';
+import { reorder } from './logic.js';
 
 const uid = () => crypto.randomUUID();
 const me = { email: 'demo@local', display_name: 'אבינתן פרידלנדר', role: 'admin' };
@@ -86,6 +87,9 @@ export async function deleteItem(id) {
   const i = items.findIndex((r) => r.id === id);
   const [row] = items.splice(i, 1);
   emit('items', 'DELETE', { id: row.id });
+}
+export async function reorderItems(clientId, ids) {
+  for (const [id, position] of reorder(items.filter((i) => i.client_id === clientId), ids)) patch(items, 'items', id, { position });
 }
 export async function addManualItem(clientId, title, position) {
   const row = { id: uid(), client_id: clientId, position, title: title.trim(), optional: false, manual: true, removed: false, done: false, done_by: null, done_at: null, note: null };

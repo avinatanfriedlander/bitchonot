@@ -33,6 +33,7 @@ const I = {
   archive: svg('<rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10h14V9M10 13h4"/>'),
   download: svg('<path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/>'),
   out: svg('<path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/>'),
+  grip: svg('<path d="M9 5h.01M15 5h.01M9 12h.01M15 12h.01M9 19h.01M15 19h.01" stroke-width="3"/>'),
   send: svg('<path d="M21 3 10 14M21 3l-7 18-4-7-7-4 18-7z"/>'),
 };
 
@@ -214,6 +215,7 @@ function refresh() {
 }
 
 function renderRegions() {
+  if (S.drag) return; // באמצע גרירה לא מציירים מחדש. בסוף הגרירה הכול מצויר עם הנתונים העדכניים
   if (S.view !== 'board' || S.tab !== 'docs' || !document.getElementById('stats')) return;
   const a = document.activeElement, key = a?.dataset?.key, val = a?.value, pos = a?.selectionStart;
   const st = L.statsFor(S.clients, S.items, S.reminders);
@@ -306,6 +308,7 @@ function detailHtml(c) {
   const items = itemsOf(c.id);
   const active = items.filter((i) => !i.removed), removed = items.filter((i) => i.removed);
   const p = L.progress(items);
+  const canDrag = openIds(c.id).length > 1;
   return `
   <button class="link quiet back" data-act="back">${I.back}חזרה ללקוחות</button>
   <div class="dhead"><div><h2>${esc(c.name)}</h2><div class="meta">${metaLine(c)}</div>${datesBox(c, !c.archived)}</div>${ringHtml(p)}</div>
@@ -317,14 +320,14 @@ function detailHtml(c) {
     ${isAdmin() ? '<button class="link danger" data-act="delete-client">מחק לקוח</button>' : ''}
   </div>
   ${c.notes ? `<p class="notes">${esc(c.notes)}</p>` : ''}
-  <ul class="list">${active.length ? L.openFirst(active).map(itemHtml).join('') : '<li class="item"><span class="meta">אין פריטים פעילים. אפשר להחזיר פריט שהורד או להוסיף משימה.</span></li>'}</ul>
+  <ul class="list">${active.length ? L.openFirst(active).map((i) => itemHtml(i, canDrag)).join('') : '<li class="item"><span class="meta">אין פריטים פעילים. אפשר להחזיר פריט שהורד או להוסיף משימה.</span></li>'}</ul>
   <div class="add-row">${S.addOpen
     ? `<input data-key="new-task" id="new-task" maxlength="200" placeholder="מה צריך לעשות?" aria-label="משימה חדשה"><button class="btn purple" data-act="add-task">הוסף</button><button class="link quiet" data-act="add-cancel">ביטול</button>`
     : `<button class="link" data-act="add-open">${I.plus}הוסף משימה</button>`}</div>
   ${removed.length ? `<details class="removed"><summary>הורדו מהרשימה (${removed.length})</summary><ul class="list">${removed.map((i) => `<li><span>${esc(i.title)}</span><button class="link" data-act="restore" data-id="${i.id}">החזר</button></li>`).join('')}</ul></details>` : ''}`;
 }
 
-function itemHtml(i) {
+function itemHtml(i, canDrag = false) {
   const rems = S.reminders.filter((r) => r.item_id === i.id && r.status !== 'cancelled');
   const open = rems.filter((r) => r.status === 'pending' || r.status === 'queued');
   const past = rems.filter((r) => r.status === 'sent' || r.status === 'failed').slice(-1);
@@ -337,6 +340,7 @@ function itemHtml(i) {
     i.optional ? '<span class="tag">לפי הצורך</span>' : '', i.manual ? '<span class="tag">ידני</span>' : '',
     ...past.filter((r) => (r.kind || 'manual') === 'manual').map((r) => `<span class="tag rem ${r.status}">${esc(L.reminderLabel(r))}</span>`)].filter(Boolean);
   return `<li class="item${i.done ? ' done' : ''}" data-id="${i.id}">
+    ${canDrag && !i.done ? `<button class="grip" data-drag="${i.id}" data-key="drag-${i.id}" title="לגרור למעלה או למטה" aria-label="שינוי מקום: ${esc(i.title)}. גוררים, או לוחצים על חץ למעלה או למטה">${I.grip}</button>` : ''}
     <button class="check" role="checkbox" aria-checked="${i.done}" aria-label="${esc(i.title)}" data-act="toggle" data-id="${i.id}">${I.check}</button>
     <div class="ibody"><div class="ititle">${esc(i.title)}</div>
       ${sub.length ? `<div class="isub">${sub.join(' · ')}</div>` : ''}
@@ -525,12 +529,98 @@ async function insRequest(id, status = 'requested', okMsg = 'נרשם. עכשי�
   } catch (e) { Object.assign(it, before); renderRegions(); toast(failMsg(e), true); }
 }
 
+// ===== סדר המשימות: גרירה, חצים במקלדת ותפריט השורה (PRD R28) =====
+const openIds = (cid) => L.openFirst(itemsOf(cid).filter((i) => !i.removed && !i.done)).map((i) => i.id);
+
+// מסדר מיד על המסך, ואם השמירה נכשלה – מחזיר כמו שהיה
+async function saveOrder(cid, ids) {
+  if (!ids || ids.join() === openIds(cid).join()) return renderRegions();
+  const before = new Map(itemsOf(cid).map((i) => [i.id, i.position]));
+  const apply = (map) => S.items.forEach((i) => { if (map.has(i.id)) i.position = map.get(i.id); });
+  apply(L.reorder(itemsOf(cid), ids));
+  renderRegions();
+  try { await db.reorderItems(cid, ids); toast('הסדר נשמר'); }
+  catch (e) { apply(before); renderRegions(); toast(failMsg(e), true); }
+}
+const moveItem = (item, to) => saveOrder(item.client_id, L.moveId(openIds(item.client_id), item.id, to));
+
+app.addEventListener('pointerdown', (e) => {
+  const grip = e.target.closest('[data-drag]');
+  if (!grip || S.drag || e.button) return;
+  e.preventDefault();
+  grip.focus({ preventScroll: true });
+  const li = grip.closest('.item'), list = li.parentNode, cid = S.sel;
+  const isOpen = (el) => el?.matches?.('.item:not(.done)');
+  const detail = document.getElementById('detail');
+  const grab = e.clientY - li.getBoundingClientRect().top;
+  let y = e.clientY, raf = 0;
+  S.drag = true;
+  li.classList.add('dragging'); document.body.classList.add('is-dragging');
+  // הדף זז לבד כשמגיעים לקצה
+  const edgeScroll = () => {
+    const phone = narrow(), r = detail.getBoundingClientRect();
+    const top = phone ? document.querySelector('.top').getBoundingClientRect().bottom : Math.max(r.top, 0);
+    const bottom = phone ? innerHeight : Math.min(r.bottom, innerHeight);
+    const step = y < top + 50 ? -9 : y > bottom - 50 ? 9 : 0;
+    if (step) (phone ? window : detail).scrollBy(0, step);
+  };
+  // מזיזים את השכנים ולא את השורה הנגררת, כדי שהאצבע לא תאבד אותה
+  const frame = () => {
+    edgeScroll();
+    li.style.transform = '';
+    const h = li.offsetHeight, want = y - grab;
+    for (let p; isOpen(p = li.previousElementSibling);) {
+      const r = p.getBoundingClientRect();
+      if (want >= r.top + r.height / 2) break;
+      li.after(p);
+    }
+    for (let n; isOpen(n = li.nextElementSibling);) {
+      const r = n.getBoundingClientRect();
+      if (want + h <= r.top + r.height / 2) break;
+      li.before(n);
+    }
+    li.style.transform = `translateY(${want - li.getBoundingClientRect().top}px)`;
+    raf = requestAnimationFrame(frame);
+  };
+  const onMove = (ev) => { if (ev.pointerId === e.pointerId) y = ev.clientY; };
+  const end = (save) => {
+    cancelAnimationFrame(raf);
+    if (save) frame();
+    cancelAnimationFrame(raf);
+    removeEventListener('pointermove', onMove); removeEventListener('pointerup', onUp); removeEventListener('pointercancel', onCancel); removeEventListener('keydown', onKey, true);
+    const ids = [...list.children].filter(isOpen).map((el) => el.dataset.id);
+    li.classList.remove('dragging'); li.style.transform = ''; document.body.classList.remove('is-dragging');
+    S.drag = false;
+    if (save) {
+      // מה שהשתנה אצל מישהו אחר בזמן הגרירה (סומן, הורד, נוסף) לא נדרס
+      const now = openIds(cid);
+      saveOrder(cid, [...ids.filter((id) => now.includes(id)), ...now.filter((id) => !ids.includes(id))]);
+    } else renderRegions();
+  };
+  const onUp = (ev) => { if (ev.pointerId === e.pointerId) { y = ev.clientY; end(true); } };
+  const onCancel = (ev) => { if (ev.pointerId === e.pointerId) end(false); };
+  const onKey = (ev) => { if (ev.key === 'Escape') end(false); };
+  addEventListener('pointermove', onMove); addEventListener('pointerup', onUp); addEventListener('pointercancel', onCancel); addEventListener('keydown', onKey, true);
+  raf = requestAnimationFrame(frame);
+});
+app.addEventListener('keydown', (e) => {
+  const id = e.target.dataset?.drag;
+  if (!id || S.drag || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+  e.preventDefault();
+  const it = S.items.find((i) => i.id === id);
+  if (it) moveItem(it, e.key === 'ArrowUp' ? -1 : 1);
+});
+
 async function act(fn, okMsg) {
   try { await fn(); renderRegions(); if (okMsg) toast(okMsg); } catch (e) { toast(failMsg(e), true); }
 }
 
 function itemMenu(btn, item) {
+  const ids = item.done ? [] : openIds(item.client_id), at = ids.indexOf(item.id);
   popMenu(btn, [
+    ...(at > 0 ? [{ label: 'העבר לראש הרשימה', icon: I.up, run: () => moveItem(item, 'top') }] : []),
+    ...(at > 1 ? [{ label: 'העבר למעלה', icon: I.up, run: () => moveItem(item, -1) }] : []),
+    ...(at >= 0 && at < ids.length - 1 ? [{ label: 'העבר למטה', icon: I.down, run: () => moveItem(item, 1) }] : []),
     { label: item.note ? 'ערוך הערה' : 'הוסף הערה', run: () => noteDialog(item) },
     { label: 'תזכורת חדשה', icon: I.bell, run: () => reminderDialog(item) },
     ...(!item.done ? [{ label: item.owner ? `על מי זה עכשיו (אצל ${item.owner})` : 'על מי זה עכשיו', run: () => ownerDialog(item) }] : []),
