@@ -632,3 +632,38 @@ grant execute on function public.reorder_items(uuid, uuid[]) to authenticated;
 -- ===== תגית "אצל רמ״י" (רפאל 22.12.2026, PRD R21) – מיגרציה owner_add_rmi =====
 alter table public.items drop constraint items_owner_check;
 alter table public.items add constraint items_owner_check check (owner in ('לקוח', 'עו״ד', 'קבלן', 'רמ״י', 'בנקאי', 'רפאל', 'אבינתן'));
+
+-- ===== הוזמנה תעודת זכאות -> נפתחת "קבלת תעודת זכאות" (רפאל 22.12.2026, PRD R29) – מיגרציה eligibility_receipt_auto_open =====
+create or replace function public.items_eligibility_receipt()
+returns trigger language plpgsql security definer set search_path to 'public'
+as $function$
+declare
+  auto_note constant text := 'התעודה הוזמנה. לבדוק מול הבנק אם הגיעה';
+  r public.items;
+begin
+  select * into r from public.items
+   where client_id = new.client_id and title like 'קבלת תעודת זכאות%'
+   order by removed, position limit 1;
+  if new.done and not new.removed then
+    if r.id is null then
+      update public.items set position = position + 1
+       where client_id = new.client_id and position > new.position;
+      insert into public.items (client_id, position, title, owner, note)
+      values (new.client_id, new.position + 1, 'קבלת תעודת זכאות – המשרד מול הבנקאי', 'בנקאי', auto_note);
+    elsif r.removed then
+      update public.items set removed = false where id = r.id;
+    end if;
+  elsif not new.done and r.id is not null and not r.done and not r.removed and r.note = auto_note then
+    -- הסימון בוטל: מסתירים רק שורה שנפתחה כאן ואיש לא נגע בה
+    update public.items set removed = true where id = r.id;
+  end if;
+  return null;
+end;
+$function$;
+revoke all on function public.items_eligibility_receipt() from public, anon, authenticated;
+create trigger items_eligibility_receipt_upd after update on public.items for each row
+  when (new.title like 'הזמנת תעודת זכאות%' and new.done is distinct from old.done)
+  execute function public.items_eligibility_receipt();
+create trigger items_eligibility_receipt_ins after insert on public.items for each row
+  when (new.title like 'הזמנת תעודת זכאות%' and new.done)
+  execute function public.items_eligibility_receipt();
