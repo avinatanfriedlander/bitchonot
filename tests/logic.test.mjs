@@ -233,6 +233,6 @@ test('approvalState: late / soon (10 days or less) / later / empty', () => {
   assert.equal(approvalState(null, today), '');
 });
 
-test('OWNERS: the six people/sides, Rafael instead of "office"', () => {
-  assert.deepEqual(OWNERS, ['לקוח', 'עו״ד', 'קבלן', 'בנקאי', 'רפאל', 'אבינתן']);
+test('OWNERS: the seven people/sides, Rafael instead of "office"', () => {
+  assert.deepEqual(OWNERS, ['לקוח', 'עו״ד', 'קבלן', 'רמ״י', 'בנקאי', 'רפאל', 'אבינתן']);
 });
