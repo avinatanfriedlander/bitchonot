@@ -601,3 +601,30 @@ revoke all on function public.clients_approval_reminder() from public, anon, aut
 drop trigger if exists clients_approval_reminder on public.clients;
 create trigger clients_approval_reminder after insert or update on public.clients
   for each row execute function public.clients_approval_reminder();
+
+-- ===== גרירת משימות לפי חשיבות (רפאל 22.12.2026, PRD R28) – מיגרציה reorder_items =====
+-- p_ids = המשימות שהוזזו, בסדר החדש. הן מתחלקות במקומות שכבר היו להן, וכל שאר השורות נשארות במקומן.
+create or replace function public.reorder_items(p_client uuid, p_ids uuid[])
+returns void language plpgsql security definer set search_path to 'public' as $$
+begin
+  if not public.is_member() then raise exception 'not-allowed'; end if;
+  perform 1 from public.items where client_id = p_client order by id for update;
+  with moved as (
+    select i.id, row_number() over (order by min(u.ord)) k
+    from unnest(p_ids) with ordinality u(id, ord)
+    join public.items i on i.id = u.id and i.client_id = p_client
+    group by i.id
+  ), cur as (
+    select id, row_number() over (order by position, id) rn from public.items where client_id = p_client
+  ), slots as (
+    select c.rn, row_number() over (order by c.rn) k from cur c join moved m on m.id = c.id
+  ), target as (
+    select m.id, s.rn from moved m join slots s on s.k = m.k
+    union all
+    select c.id, c.rn from cur c where not exists (select 1 from moved m where m.id = c.id)
+  )
+  update public.items i set position = t.rn from target t where t.id = i.id and i.position is distinct from t.rn;
+end;
+$$;
+revoke execute on function public.reorder_items(uuid, uuid[]) from public, anon;
+grant execute on function public.reorder_items(uuid, uuid[]) to authenticated;
