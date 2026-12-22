@@ -53,6 +53,8 @@ export const setItemRemoved = (id, removed) => one(sb.from('items').update({ rem
 export const setInsurance = (id, status) => one(sb.from('items').update({ ins_status: status }).eq('id', id));
 export const setItemOwner = (id, owner) => one(sb.from('items').update({ owner: owner || null }).eq('id', id));
 export const setItemNote =(id, note) => one(sb.from('items').update({ note: note.trim() || null }).eq('id', id));
+// "איך חותמים?": סימון ✓ והערה בשמירה אחת, כדי שהשרת יפתח את המשימה הנכונה
+export const setSigned = (id, note) => one(sb.from('items').update({ done: true, note }).eq('id', id));
 export const deleteItem = async (id) => { must(await sb.from('items').delete().eq('id', id)); };
 // סדר המשימות הפתוחות של לקוח (גרירה). השרת מחלק ביניהן את המקומות שהיו להן.
 export const reorderItems = async (clientId, ids) => { must(await sb.rpc('reorder_items', { p_client: clientId, p_ids: ids })); };

@@ -83,6 +83,9 @@ export async function setInsurance(id, status) {
 }
 export async function setItemOwner(id, owner) { return patch(items, 'items', id, { owner: owner || null }); }
 export async function setItemNote(id, note) { return patch(items, 'items', id, { note: note.trim() || null }); }
+export async function setSigned(id, note) {
+  return patch(items, 'items', id, { note, done: true, done_by: me.display_name, done_at: new Date().toISOString() });
+}
 export async function deleteItem(id) {
   const i = items.findIndex((r) => r.id === id);
   const [row] = items.splice(i, 1);

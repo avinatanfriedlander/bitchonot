@@ -82,6 +82,18 @@ export function insWaiting(items, clients, personName) {
     .map((i) => ({ item: i, client: live.get(i.client_id), kind: isSignItem(i) ? 'sign' : 'ins' }));
 }
 
+// ===== "איך חותמים?" (רפאל 22.12.2026, PRD R30) =====
+// מסמך שדורש עורך דין: תצהיר דירה וייפוי כוח נוטריוני, רק בדיסקונט ובמזרחי.
+export function isLawyerItem(item, client) {
+  return ['דיסקונט', 'מזרחי טפחות'].includes(client?.bank) && /^(תצהיר דירה|ייפוי כוח נוטריוני)/.test(String(item?.title || '').trim());
+}
+// ההערה שנשמרת עם הבחירה. השרת קורא אותה ופותח לרפאל את המשימה המתאימה (open_lawyer_followup).
+export const SIGNED_BY = { client: 'נחתם אצל עו״ד של הלקוח', branch: 'ייחתם בסניף מול עו״ד' };
+export function signedNote(note, where) {
+  const rest = String(note || '').split(' | ').filter((s) => s.trim() && !Object.values(SIGNED_BY).includes(s.trim()));
+  return [SIGNED_BY[where], ...rest].join(' | ').slice(0, 300);
+}
+
 export function buildChecklist(templateRows) {
   return [...(templateRows || [])]
     .sort((a, b) => a.position - b.position)

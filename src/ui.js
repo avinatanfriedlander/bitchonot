@@ -349,6 +349,7 @@ function itemHtml(i, canDrag = false) {
       ${ins && !i.ins_status ? `<button class="btn ins-btn" data-act="ins-request" data-id="${i.id}" aria-label="הקם ליד: ${esc(i.title)}">הקם ליד</button>` : ''}
       ${sign && !i.ins_status ? `<button class="btn ins-btn" data-act="sign-request" data-id="${i.id}" aria-label="הכן חתימה ירוקה: ${esc(i.title)}">הכן חתימה ירוקה</button>` : ''}
       ${sign && i.ins_status === 'ready' ? `<button class="btn ins-btn" data-act="sign-sent" data-id="${i.id}" aria-label="שלחתי ללקוחות: ${esc(i.title)}">שלחתי ללקוחות</button>` : ''}
+      ${L.isLawyerItem(i, client(i.client_id)) && !i.done && !i.removed ? `<button class="btn ins-btn" data-act="sign-how" data-id="${i.id}" aria-haspopup="true" aria-label="איך חותמים: ${esc(i.title)}">איך חותמים?</button>` : ''}
       ${open.map((r) => r.status === 'pending'
         ? `<button class="tag rem" data-act="cancel-rem" data-id="${r.id}" title="לחצו כדי לבטל">${I.bell}${esc(L.reminderLabel(r))}</button>`
         : `<span class="tag rem" title="כבר בתור הוואטסאפ, אי אפשר לבטל">${I.bell}${esc(L.reminderLabel(r))} · בתור</span>`).join('')}
@@ -529,6 +530,22 @@ async function insRequest(id, status = 'requested', okMsg = 'נרשם. עכשי�
   } catch (e) { Object.assign(it, before); renderRegions(); toast(failMsg(e), true); }
 }
 
+// "איך חותמים?": הבחירה מסמנת ✓, והשרת פותח לרפאל את משימת ההמשך (PRD R30)
+function signHowMenu(btn, item) {
+  const run = (where, msg) => async () => {
+    const before = { done: item.done, done_by: item.done_by, done_at: item.done_at, note: item.note };
+    const note = L.signedNote(item.note, where);
+    Object.assign(item, { done: true, done_by: S.me.display_name, done_at: new Date().toISOString(), note });
+    renderRegions();
+    try { upsert('items', await db.setSigned(item.id, note)); renderRegions(); toast(msg); }
+    catch (e) { Object.assign(item, before); renderRegions(); toast(failMsg(e), true); }
+  };
+  popMenu(btn, [
+    { label: 'עו״ד של הלקוח – התקבל סרוק וחתום', run: run('client', 'סומן. נפתחה משימה: לוודא שהמקור הגיע לבנק') },
+    { label: 'עו״ד בסניף', run: run('branch', 'סומן. נפתחה משימה: לדאוג שעורך דין יגיע לסניף') },
+  ]);
+}
+
 // ===== סדר המשימות: גרירה, חצים במקלדת ותפריט השורה (PRD R28) =====
 const openIds = (cid) => L.openFirst(itemsOf(cid).filter((i) => !i.removed && !i.done)).map((i) => i.id);
 
@@ -672,6 +689,7 @@ app.addEventListener('click', (e) => {
     case 'ins-request': return insRequest(id);
     case 'sign-request': return insRequest(id, 'requested', 'נרשם. עכשיו כתוב לקלוד במחשב שלך: חתימות');
     case 'sign-sent': return insRequest(id, 'sent', 'סומן שנשלח ללקוחות לחתימה');
+    case 'sign-how': return signHowMenu(b, S.items.find((i) => i.id === id));
     case 'item-menu': return itemMenu(b, S.items.find((i) => i.id === id));
     case 'restore': return act(async () => upsert('items', await db.setItemRemoved(id, false)), 'הפריט חזר לרשימה');
     case 'cancel-rem': return confirmDialog('ביטול תזכורת', 'לבטל את התזכורת הזו? היא לא תישלח.', 'בטל תזכורת', async () => { upsert('reminders', await db.cancelReminder(id)); renderRegions(); toast('התזכורת בוטלה'); });
