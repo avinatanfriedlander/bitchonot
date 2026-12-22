@@ -651,7 +651,7 @@ begin
       insert into public.items (client_id, position, title, owner, note)
       values (new.client_id, new.position + 1, 'קבלת תעודת זכאות – המשרד מול הבנקאי', 'בנקאי', auto_note);
     elsif r.removed then
-      update public.items set removed = false where id = r.id;
+      update public.items set removed = false, note = coalesce(note, auto_note), owner = coalesce(owner, 'בנקאי') where id = r.id;
     end if;
   elsif not new.done and r.id is not null and not r.done and not r.removed and r.note = auto_note then
     -- הסימון בוטל: מסתירים רק שורה שנפתחה כאן ואיש לא נגע בה
@@ -734,3 +734,20 @@ create trigger items_lawyer_followup_upd after update on public.items for each r
 create trigger items_lawyer_followup_ins after insert on public.items for each row
   when (new.done and (new.title like 'תצהיר דירה%' or new.title like 'ייפוי כוח נוטריוני%'))
   execute function public.items_lawyer_followup();
+
+-- "קבלת תעודת זכאות" מוסתרת עד שההזמנה מסומנת (רפאל 22.12.2026, PRD R29)
+create or replace function public.items_receipt_wait_for_order()
+returns trigger language plpgsql security definer set search_path to 'public'
+as $function$
+begin
+  -- לקוח חדש: "קבלת תעודת זכאות" מוסתרת כל עוד ההזמנה פתוחה
+  update public.items set removed = true
+   where id = new.id and exists (select 1 from public.items o where o.client_id = new.client_id
+     and o.title like 'הזמנת תעודת זכאות%' and not o.done and not o.removed);
+  return null;
+end;
+$function$;
+revoke all on function public.items_receipt_wait_for_order() from public, anon, authenticated;
+create trigger items_receipt_wait_for_order_ins after insert on public.items for each row
+  when (new.title like 'קבלת תעודת זכאות%' and not new.done and not new.removed)
+  execute function public.items_receipt_wait_for_order();
