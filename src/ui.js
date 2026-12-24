@@ -313,7 +313,8 @@ function detailHtml(c) {
   <button class="link quiet back" data-act="back">${I.back}חזרה ללקוחות</button>
   <div class="dhead"><div><h2>${esc(c.name)}</h2><div class="meta">${metaLine(c)}</div>${datesBox(c, !c.archived)}</div>${ringHtml(p)}</div>
   <div class="dactions">
-    <a class="link wa" href="${esc(L.whatsappUrl(L.missingMessage(c.name, active)))}" target="_blank" rel="noopener">${I.send}שלח לוואטסאפ מה חסר</a>
+    <a class="link wa" href="${esc(L.whatsappUrl(L.missingMessage(c.name, active)))}" target="_blank" rel="noopener">${I.send}וואטסאפ מה חסר – מפורט</a>
+    <a class="link wa" href="${esc(L.whatsappUrl(L.shortMessage(c, active)))}" target="_blank" rel="noopener">${I.send}וואטסאפ לאבינתן – בקיצור</a>
     <button class="link quiet" data-act="edit-client">ערוך פרטים</button>
     ${c.archived ? '<button class="link quiet" data-act="unarchive">החזר ללקוחות פעילים</button>'
       : `<button class="link ${p.complete ? '' : 'quiet'}" data-act="archive">העבר לארכיון</button>`}
