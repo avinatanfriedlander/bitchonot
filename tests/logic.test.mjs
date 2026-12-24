@@ -241,6 +241,8 @@ test('איך חותמים: only affidavit / notary power of attorney, only Disco
   const d = { bank: 'דיסקונט' }, m = { bank: 'מזרחי טפחות' };
   assert.equal(isLawyerItem({ title: 'תצהיר דירה יחידה' }, d), true);
   assert.equal(isLawyerItem({ title: 'ייפוי כוח נוטריוני / בלתי חוזר + אימות' }, m), true);
+  assert.equal(isLawyerItem({ title: 'ייפוי כוח בלתי חוזר' }, d), true);
+  assert.equal(isLawyerItem({ title: 'ייפוי כוח בלתי חוזר' }, { bank: 'לאומי' }), false);
   assert.equal(isLawyerItem({ title: 'תצהיר דירה יחידה' }, { bank: 'לאומי' }), false);
   assert.equal(isLawyerItem({ title: 'תצהיר תמיכה – מימון מעל 50%' }, d), false);
 });

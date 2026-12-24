@@ -31,7 +31,7 @@ test('all-purpose loan: building insurance and renovation quote, no purchase tax
 test('Leumi second-hand: standing-order date replaces debit authorization, no single-apartment affidavit', () => {
   const t = titles('יד שנייה', 'לאומי');
   assert.ok(t.includes('תאריך הוראת קבע (1/10/15)'));
-  assert.ok(!t.includes('תצהיר דירה יחידה'));
+  assert.ok(!t.some((x) => x.startsWith('תצהיר דירה יחידה')));
   assert.ok(!t.some((x) => x.startsWith('הקמת הרשאה לחיוב')));
   assert.ok(t.includes('פתיחת חשבון צל'));
 });
