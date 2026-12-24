@@ -248,27 +248,35 @@ const SHORT_RULES = [
   { label: 'שמאות', re: /^שמאות/ },
   { label: 'תעודת זכאות', re: /תעודת זכאות/ },
   { label: 'הסכמת היזם', re: /^הסכמת היזם/ },
-  { label: 'פתיחת חשבון', re: /^פתיחת חשבון|פרטי חשבון המשכנתא/ },
+  { label: 'פתיחת חשבון', re: /^פתיחת חשבון/ },
   { label: 'ביטחונות', owners: ['קבלן', 'עו״ד', 'רמ״י'], not: /היזם/, re: new RegExp(
     `כתב התחייבות|התחייבות לרישום|המצאת ערבות|הערת אזהרה|הימנעות|מש${Q}ח|מוכרים|מוכר/|המוכר|מס שבח|מס רכישה|נאמנות|בלתי חוזרות|מכתב כוונות|לאחר רישום|אחרי הרישום|אישור עירייה|אישור זכויות|נסח|חסר קרקע|אישור (על חשבון|תשלום) הון עצמי|טופס טיולים|קיזוז`) },
 ];
+// לא נכנס להודעה המקוצרת (רפאל 24.12.2026): אגרות, משכון ודפי עיון. הלקוחות מקבלים את זה בהודעת המשימות, והעיון במשרד.
+const SHORT_SKIP = /פתיחת תיק|^העברה לחשבון|פרטי חשבון המשכנתא|רשם המשכונות|דפי? עיון|^משכון|^עיון/;
+const VERIFY = /^(לוודא שהמקור הגיע לבנק)\s*–\s*(.+)$/;
 export function shortMissing(items) {
   const groups = new Map();
   for (const i of openFirst(items).filter((x) => !x.removed && !x.done)) {
     const t = String(i.title || '').trim();
+    if (SHORT_SKIP.test(t)) continue;
     const rule = SHORT_RULES.find((r) => !r.not?.test(t) && (r.re.test(t) || r.owners?.includes(i.owner)));
     // כל השאר בשם שלו, בלי סוגריים ובלי הפירוט שאחרי נקודתיים, כדי ששום דבר לא ייעלם מההודעה.
     const own = t.replace(/^אבינתן:\s*/, '').replace(/\s*\([^)]*\)/g, '').replace(/:\s.*$/, '').trim() || t;
-    const label = rule ? rule.label : own;
-    groups.set(label, [...(groups.get(label) || []), t]);
+    const verify = !rule && own.match(VERIFY);
+    const label = rule ? rule.label : verify ? verify[1] : own;
+    groups.set(label, [...(groups.get(label) || []), verify ? verify[2] : t]);
   }
-  return [...groups].map(([label, titles]) => (label === 'ביטוחים' && titles.length === 1
-    ? (/^ביטוח חיים/.test(titles[0]) ? 'ביטוח חיים' : 'ביטוח מבנה') : label));
+  return [...groups].map(([label, titles]) => {
+    if (label === 'ביטוחים' && titles.length === 1) return /^ביטוח חיים/.test(titles[0]) ? 'ביטוח חיים' : 'ביטוח מבנה';
+    return label === 'לוודא שהמקור הגיע לבנק' ? `${titles.join(' + ')} – ${label}` : label;
+  });
 }
 // client = { name, bank, deal_type }. בלאומי: אין שום שורה פעילה של תעודת זכאות → כותבים במפורש שאין זכאות.
 export function shortMessage(client, items, now = new Date()) {
   const p = ilParts(now), day = `${p.day}.${p.month}`, lines = shortMissing(items);
-  if (!lines.length) return `${client.name} – הכול התקבל (${day}).`;
+  if (!lines.length) return items.some((i) => !i.removed && !i.done)
+    ? `${client.name} – נשארו רק אגרות / עיון (${day}).` : `${client.name} – הכול התקבל (${day}).`;
   const none = client.bank === 'לאומי' && client.deal_type !== 'הלוואה לכל מטרה'
     && !items.some((i) => !i.removed && /תעודת זכאות/.test(i.title));
   return `${client.name} – חסר (${day}):\n${lines.map((l) => `• ${l}`).join('\n')}${none ? '\n\nאין זכאות' : ''}`;
