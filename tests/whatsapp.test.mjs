@@ -28,6 +28,16 @@ test('shortMessage groups contractor/seller documents and vouchers into one line
     'משפחת דוגמה – חסר (21.12):\n• ביטוחים\n• ביטחונות\n• שוברים\n• ספח פתוח – יהודה\n• מכירת הדירות או ביטול 2 המשכונות\n\nאין זכאות');
 });
 
+test('shortMessage skips fees and registry checks, and joins the originals into one line', () => {
+  const client = { name: 'משפחת ניסיון', bank: 'מזרחי טפחות' };
+  const fees = ['דמי פתיחת תיק / משכון / עיון', 'רשם המשכונות – משכון (185 ₪) + דף עיון (12 ₪)'].map((title, position) => ({ title, position }));
+  const rest = ['לוודא שהמקור הגיע לבנק – ייפוי כוח בלתי חוזר', 'לוודא שהמקור הגיע לבנק – כתב התחייבות', 'לוודא שהמקור הגיע לבנק – תצהיר דירה', 'מכירת הדירות או ביטול 2 המשכונות']
+    .map((title, i) => ({ title, position: i + 2 }));
+  assert.equal(shortMessage(client, [...fees, ...rest], now),
+    'משפחת ניסיון – חסר (21.12):\n• ייפוי כוח בלתי חוזר + תצהיר דירה – לוודא שהמקור הגיע לבנק\n• ביטחונות\n• מכירת הדירות או ביטול 2 המשכונות');
+  assert.equal(shortMessage(client, fees, now), 'משפחת ניסיון – נשארו רק אגרות / עיון (21.12).');
+});
+
 test('shortMessage when nothing is missing', () => {
   assert.equal(shortMessage({ name: 'משפחת ניסיון', bank: 'לאומי' }, [{ title: 'א', done: true }], now), 'משפחת ניסיון – הכול התקבל (21.12).');
 });
