@@ -35,9 +35,15 @@ test('shortMessage skips fees and registry checks, and joins the originals into 
     .map((title, i) => ({ title, position: i + 2 }));
   assert.equal(shortMessage(client, [...fees, ...rest], now),
     'משפחת ניסיון – חסר (21.12):\n• ייפוי כוח בלתי חוזר + תצהיר דירה – לוודא שהמקור הגיע לבנק\n• ביטחונות\n• מכירת הדירות או ביטול 2 המשכונות');
-  assert.equal(shortMessage(client, fees, now), 'משפחת ניסיון – נשארו רק אגרות / עיון (21.12).');
+  assert.equal(shortMessage(client, fees, now), 'משפחת ניסיון – נשארו רק אגרות ומשימות של המשרד (21.12).');
 });
 
+test('shortMessage shows what is signed at the branch instead of the lawyer task', () => {
+  const client = { name: 'משפחת ניסיון', bank: 'דיסקונט' };
+  const items = [{ title: 'שמאות', position: 0 }, { title: 'לדאוג שעורך דין יגיע לסניף', position: 1 },
+    { title: 'ייפוי כוח בלתי חוזר', position: 2, done: true, note: 'חותמים בסניף' }, { title: 'הודעת משכון', position: 3 }];
+  assert.equal(shortMessage(client, items, now), 'משפחת ניסיון – חסר (21.12):\n• שמאות\n• הודעת משכון\n• ייפוי כוח בלתי חוזר – חותמים בסניף');
+});
 test('shortMessage when nothing is missing', () => {
   assert.equal(shortMessage({ name: 'משפחת ניסיון', bank: 'לאומי' }, [{ title: 'א', done: true }], now), 'משפחת ניסיון – הכול התקבל (21.12).');
 });
