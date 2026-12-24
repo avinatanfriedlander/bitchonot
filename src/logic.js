@@ -254,12 +254,13 @@ const SHORT_RULES = [
 ];
 // לא נכנס להודעה המקוצרת (רפאל 24.12.2026): אגרות, משכון ודפי עיון. הלקוחות מקבלים את זה בהודעת המשימות, והעיון במשרד.
 const SHORT_SKIP = /פתיחת תיק|^העברה לחשבון|פרטי חשבון המשכנתא|רשם המשכונות|דפי? עיון|^משכון|^עיון/;
+const LAWYER_TASK = /^לדאוג שעורך דין יגיע לסניף/;
 const VERIFY = /^(לוודא שהמקור הגיע לבנק)\s*–\s*(.+)$/;
 export function shortMissing(items) {
   const groups = new Map();
   for (const i of openFirst(items).filter((x) => !x.removed && !x.done)) {
     const t = String(i.title || '').trim();
-    if (SHORT_SKIP.test(t)) continue;
+    if (SHORT_SKIP.test(t) || LAWYER_TASK.test(t)) continue;
     const rule = SHORT_RULES.find((r) => !r.not?.test(t) && (r.re.test(t) || r.owners?.includes(i.owner)));
     // כל השאר בשם שלו, בלי סוגריים ובלי הפירוט שאחרי נקודתיים, כדי ששום דבר לא ייעלם מההודעה.
     const own = t.replace(/^אבינתן:\s*/, '').replace(/\s*\([^)]*\)/g, '').replace(/:\s.*$/, '').trim() || t;
@@ -267,16 +268,21 @@ export function shortMissing(items) {
     const label = rule ? rule.label : verify ? verify[1] : own;
     groups.set(label, [...(groups.get(label) || []), verify ? verify[2] : t]);
   }
-  return [...groups].map(([label, titles]) => {
+  // המשימה של רפאל (להביא עורך דין לסניף) לא נכנסת. במקומה: המסמכים שהלקוחות חותמים עליהם בסניף, עד שהיא מסומנת.
+  const branch = items.some((i) => !i.removed && !i.done && LAWYER_TASK.test(i.title))
+    ? items.filter((i) => !i.removed && i.done && /^(ייפוי כוח|תצהיר דירה)/.test(i.title) && /בסניף/.test(i.note || '') && !/נחתם אצל/.test(i.note))
+      .map((i) => (/^ייפוי/.test(i.title) ? 'ייפוי כוח בלתי חוזר' : 'תצהיר דירה')) : [];
+  const lines = [...groups].map(([label, titles]) => {
     if (label === 'ביטוחים' && titles.length === 1) return /^ביטוח חיים/.test(titles[0]) ? 'ביטוח חיים' : 'ביטוח מבנה';
     return label === 'לוודא שהמקור הגיע לבנק' ? `${titles.join(' + ')} – ${label}` : label;
   });
+  return branch.length ? [...lines, `${branch.join(' + ')} – חותמים בסניף`] : lines;
 }
 // client = { name, bank, deal_type }. בלאומי: אין שום שורה פעילה של תעודת זכאות → כותבים במפורש שאין זכאות.
 export function shortMessage(client, items, now = new Date()) {
   const p = ilParts(now), day = `${p.day}.${p.month}`, lines = shortMissing(items);
   if (!lines.length) return items.some((i) => !i.removed && !i.done)
-    ? `${client.name} – נשארו רק אגרות / עיון (${day}).` : `${client.name} – הכול התקבל (${day}).`;
+    ? `${client.name} – נשארו רק אגרות ומשימות של המשרד (${day}).` : `${client.name} – הכול התקבל (${day}).`;
   const none = client.bank === 'לאומי' && client.deal_type !== 'הלוואה לכל מטרה'
     && !items.some((i) => !i.removed && /תעודת זכאות/.test(i.title));
   return `${client.name} – חסר (${day}):\n${lines.map((l) => `• ${l}`).join('\n')}${none ? '\n\nאין זכאות' : ''}`;
