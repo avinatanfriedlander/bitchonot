@@ -22,7 +22,7 @@ let data = {
   system: [{ id: 'heartbeat', name: '', lastRun: iso(2), ok: 'TRUE' }, { id: 'whatsapp', name: 'סבב הוואטסאפ (כל 5 דקות)', lastRun: iso(2), ok: 'TRUE', note: '' }, { id: 'invoices', name: 'חשבוניות (כל יום ב-20:00)', lastRun: iso(1500), ok: 'FALSE', note: 'לא נמצא קובץ' }],
   messages: [{ _row: 2, client: 'משפחת דוגמה', text: 'שלום, חסרים עוד: תלוש 11 ודף עו"ש.', at: iso(200) }],
   hides: [], meetings: [{ id: 'm1', client: 'משפחת דוגמה', date: '2026-12-15T10:30:00', type: 'פגישת ייעוץ', summary: 'סיכום קצר לדוגמה.', file: '' }],
-  lists: { B: null, C: null, F: null, G: null },
+  lists: { B: null, C: ['ה - איסוף מסמכים', 'ד  - הקמה ראשונית', 'ו - מעבר על מסמכים', 'ז - הגשה לאישור עקרוני', 'ח - התקבל אישור עקרוני', 'ט - ממתינים לחתימה על חוזה', 'ב - משא ומתן', 'א - בטחונות', 'ג - בחינה', 'י - בוצע', 'יד - ת לא רלוונטי', 'יא - ממתינים לפגישה עם אבינתן', 'יב - ממתינים להתחלת תהליך משכנתא', 'יד - משימות לאחר ביצוע', 'יז - יש להקים', 'יח - תואמה פגישה', 'יט - הלוואת קבלן', 'כ - פולואפ', 'שמאות'], F: null, G: null },
 };
 export async function controlCall(fn, args = []) {
   await new Promise((r) => setTimeout(r, 150));

@@ -3,6 +3,7 @@ import * as L from './logic.js';
 import { DEAL_TYPES, BANKS } from './templates.js';
 import * as Control from './control.js';
 import * as Intake from './intake.js';
+import * as Case from './case.js';
 
 const DEMO = ['localhost', '127.0.0.1'].includes(location.hostname) && new URLSearchParams(location.search).has('demo');
 // קישור "שכחתי סיסמה" חוזר עם type=recovery בכתובת. קוראים את זה לפני שספריית הכניסה מנקה את הכתובת.
@@ -10,7 +11,7 @@ let RECOVERY = /type=recovery/.test(location.hash);
 const db = await import(DEMO ? './demo-db.js' : './db.js');
 
 const S = {
-  me: null, clients: [], items: [], reminders: [], templates: [], intake_clients: [], intake_docs: [],
+  me: null, clients: [], items: [], reminders: [], templates: [], intake_clients: [], intake_docs: [], case_files: [], case_banks: [],
   sel: null, q: '', archive: false, view: 'board', live: 'ok', addOpen: false, tab: (() => { try { return localStorage.getItem('lb-tab') === 'intake' ? 'intake' : 'docs'; } catch { return 'docs'; } })(), waiting: 0, sort: (() => { try { return localStorage.getItem('lb-sort') || 'default'; } catch { return 'default'; } })(),
   rules: { type: DEAL_TYPES[0], bank: BANKS[0], rows: null, dirty: false },
 };
@@ -42,6 +43,8 @@ let toastTimer;
 function toast(msg, error = false) {
   const t = document.getElementById('toast');
   t.textContent = msg;
+  // מעל כל חלון פתוח: פתיחה מחדש שמה את ההודעה בשכבה העליונה
+  if (t.showPopover) { t.popover = 'manual'; try { t.hidePopover(); } catch {} t.showPopover(); }
   t.className = `show${error ? ' error' : ''}`;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { t.className = ''; }, error ? 5000 : 2600);
@@ -170,7 +173,7 @@ function renderShell() {
       <button class="btn primary" data-act="new-client">${I.plus}<span class="lbl-long">לקוח חדש</span><span class="lbl-short">חדש</span></button>
       <button class="avatar" data-act="menu" aria-label="תפריט" aria-haspopup="true">${esc(L.initials(S.me.display_name || S.me.email))}</button>
     </div>
-    <nav class="navtabs" aria-label="מסכים">${TABS.map(([t, label]) => `<button type="button" data-act="tab" data-id="${t}"${S.tab === t ? ' aria-current="page"' : ''}>${label}${t === 'waiting' ? `<b id="kcnt">${S.waiting || ''}</b>` : ''}</button>`).join('')}</nav>
+    <nav class="navtabs" aria-label="מסכים" title="אפשר לגרור לשונית כדי לשנות את הסדר">${tabOrder().map(([t, label]) => `<button type="button" data-act="tab" data-id="${t}"${S.tab === t ? ' aria-current="page"' : ''}>${label}${t === 'waiting' ? `<b id="kcnt">${S.waiting || ''}</b>` : ''}</button>`).join('')}</nav>
   </header>
   <div id="view"></div>`;
   const q = document.getElementById('q');
@@ -178,13 +181,54 @@ function renderShell() {
   refresh();
 }
 
-const TABS = [['intake', 'איסוף מסמכים'], ['docs', 'בטחונות'], ['waiting', 'משימות'], ['clients', 'הלקוחות'], ['system', 'מצב המערכת']];
+// הסדר ההתחלתי, מימין לשמאל. גרירה משנה אותו ונשמרת במכשיר הזה (PRD R56).
+const TABS = [['system', 'מצב המערכת'], ['intake', 'איסוף מסמכים'], ['docs', 'בטחונות'], ['waiting', 'משימות'], ['clients', 'הלקוחות']];
+function tabOrder() {
+  let ids = []; try { ids = JSON.parse(localStorage.getItem('lb-tabs')) || []; } catch {}
+  const at = (t) => { const i = ids.indexOf(t[0]); return i < 0 ? 99 : i; };
+  return [...TABS].sort((a, b) => at(a) - at(b));
+}
+const saveTabs = (nav) => { try { localStorage.setItem('lb-tabs', JSON.stringify([...nav.children].map((b) => b.dataset.id))); } catch {} };
+let tabDragged = false;
+// במחשב גוררים מיד. באצבע מחזיקים רגע ואז גוררים, כדי שגלילה של השורה תמשיך לעבוד.
+app.addEventListener('pointerdown', (e) => {
+  const b = e.target.closest('.navtabs button'); if (!b || e.button) return;
+  const nav = b.parentNode, x0 = e.clientX, touch = e.pointerType !== 'mouse';
+  let on = false;
+  tabDragged = false;
+  const start = () => { on = tabDragged = true; b.classList.add('dragging'); };
+  const hold = touch ? setTimeout(start, 350) : 0;
+  const move = (ev) => {
+    if (ev.pointerId !== e.pointerId) return;
+    if (!on) { if (Math.abs(ev.clientX - x0) < 7) return; if (touch) return end(); start(); }
+    const mid = (el) => { const r = el.getBoundingClientRect(); return r.left + r.width / 2; };
+    for (let n; (n = b.nextElementSibling) && ev.clientX < mid(n);) b.before(n);
+    for (let p; (p = b.previousElementSibling) && ev.clientX > mid(p);) b.after(p);
+  };
+  const noScroll = (ev) => { if (on) ev.preventDefault(); };
+  const noMenu = (ev) => { if (touch) ev.preventDefault(); };
+  const end = () => {
+    clearTimeout(hold); b.classList.remove('dragging');
+    removeEventListener('pointermove', move); removeEventListener('pointerup', end); removeEventListener('pointercancel', end); nav.removeEventListener('touchmove', noScroll); nav.removeEventListener('contextmenu', noMenu);
+    if (on) { on = false; saveTabs(nav); setTimeout(() => { tabDragged = false; }, 50); }
+  };
+  addEventListener('pointermove', move); addEventListener('pointerup', end); addEventListener('pointercancel', end);
+  nav.addEventListener('touchmove', noScroll, { passive: false }); nav.addEventListener('contextmenu', noMenu);
+});
+// במקלדת: שיפט וחץ מזיזים את הלשונית
+app.addEventListener('keydown', (e) => {
+  const b = e.target.closest?.('.navtabs button'); if (!b || !e.shiftKey || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+  e.preventDefault();
+  if (e.key === 'ArrowLeft') b.nextElementSibling?.after(b); else b.previousElementSibling?.before(b);
+  b.focus(); saveTabs(b.parentNode);
+});
 function setTab(t) {
   S.tab = t;
   try { localStorage.setItem('lb-tab', t); } catch {}
   document.querySelectorAll('.navtabs button').forEach((b) => (b.dataset.id === t ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')));
   refresh();
   window.scrollTo(0, 0);
+  document.querySelector('.navtabs [aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
 }
 function setWaiting(n) {
   S.waiting = n;
@@ -686,7 +730,7 @@ app.addEventListener('click', (e) => {
   switch (b.dataset.act) {
     case 'new-client': return S.tab === 'intake' ? Intake.newClient() : clientDialog();
     case 'menu': return mainMenu(b);
-    case 'tab': return setTab(id);
+    case 'tab': if (tabDragged) return; return setTab(id);
     case 'select': if (narrow()) S.listY = scrollY; S.sel = id; S.addOpen = false; S.mobileOpen = true; renderRegions(); if (narrow()) scrollTo(0, 0); return;
     case 'back': S.mobileOpen = false; renderRegions(); scrollTo(0, S.listY || 0); return;
     case 'archive-view': S.archive = false; S.sel = null; return refresh();
@@ -814,7 +858,7 @@ function applyChange(table, type, row) {
     if (table === 'clients') { S.items = S.items.filter((x) => x.client_id !== row.id); S.reminders = S.reminders.filter((x) => x.client_id !== row.id); }
   } else upsert(table, row);
   clearTimeout(rerenderTimer);
-  rerenderTimer = setTimeout(() => { if (S.view === 'board' || S.tab === 'intake') renderRegions(); if (table === 'items') Control.render(); }, 60);
+  rerenderTimer = setTimeout(() => { if (S.view === 'board' || S.tab === 'intake') renderRegions(); if (table === 'items') Control.render(); else Control.refreshCard(); }, 60);
 }
 function onLive(status) {
   const was = S.live;
@@ -838,7 +882,11 @@ async function boot() {
     if (!me?.role) return renderNoAccess(me?.email || s.user.email);
     S.me = me;
     await reload();
+    const openBoard = (id) => { Control.closeDialog(); S.sel = id; S.archive = !!client(id)?.archived; S.view = 'board'; S.mobileOpen = true; S.addOpen = false; setTab('docs'); };
+    Case.mount({ S, db, esc, dialog, chipGroup, toast, failMsg, upsert, reload, openBoard, boardProgress: progressOf, setStage: Control.setStage, stages: Control.stages, sheetClients: Control.sheetClients, changed: Control.render,
+      openIntake: (id) => { Control.closeDialog(); Intake.select(id); setTab('intake'); } });
     Control.mountControl(null, {
+      card: Case,
       call: db.controlCall, toast, onCount: setWaiting,
       goto: (t) => setTab(t),
       // ביטוחים שמחכים למי שמוצג ב"משימות" (R18), ומעבר ללקוח בלחיצה
@@ -846,7 +894,7 @@ async function boot() {
       openClient: (id) => { S.sel = id; S.archive = false; S.view = 'board'; S.mobileOpen = true; S.addOpen = false; setTab('docs'); },
     });
     if (!intakeReady) { intakeReady = true; Intake.mount({ S, db, esc, I, demo: DEMO, narrow, isAdmin, dialog, confirmDialog, chipGroup, popMenu, ringHtml, toast, failMsg, upsert, reload, DEAL_TYPES, BANKS,
-      openBoard: (id) => { S.sel = id; S.archive = !!client(id)?.archived; S.view = 'board'; S.mobileOpen = true; S.addOpen = false; setTab('docs'); } }); }
+      openBoard, moveStage: Case.moveFromIntake }); }
     renderShell();
     db.subscribe(applyChange, onLive);
     Control.load();

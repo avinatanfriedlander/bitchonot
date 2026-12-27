@@ -12,6 +12,7 @@ const people = (c) => (Array.isArray(c.people) ? c.people : []);
 const el = (id) => document.getElementById(id);
 
 export function mount(opts) { o = opts; document.getElementById('app').addEventListener('click', onClick); document.getElementById('app').addEventListener('keydown', onKey); }
+export function select(id) { Object.assign(V, { sel: id, archive: !!client(id)?.archived, open: true, add: false, filter: null }); }
 export function show(view) {
   view.innerHTML = `<section class="stats" id="iStats"></section><div id="iBanners"></div>
     <div class="main"><section class="cards" id="iCards" aria-label="לקוחות באיסוף מסמכים"></section><section class="detail" id="iDetail" aria-label="המסמכים של הלקוח"></section></div>`;
@@ -67,6 +68,7 @@ function detail(c) {
   <div class="dhead"><div><h2>${esc(c.name)}</h2><div class="meta">${meta(c)}</div><div class="itags">${counts(p)}</div></div>${o.ringHtml(p)}</div>
   ${p.complete ? '<div class="i-ready">כל המסמכים תקינים. אפשר להכין מכתב מסכם.</div>' : ''}
   <div class="dactions">
+    ${c.archived ? '' : '<button class="link" data-i="move">העבר לשלב הבא</button>'}
     ${p.missing || p.bad ? `<button class="link" data-i="message">${o.I.send}הודעת השלמות ללקוח</button>` : ''}
     <button class="link" data-i="add-menu" aria-haspopup="true">${o.I.plus}הוספה לרשימה</button>
     <button class="link quiet" data-i="edit">ערוך פרטים</button>
@@ -281,6 +283,7 @@ function onClick(e) {
     case 'restore': return save(() => setDoc(id, { removed: false }), 'המסמך חזר לרשימה');
     case 'message': return messageDialog(c);
     case 'add-menu': return addMenu(b, c);
+    case 'move': return o.moveStage(c, () => { V.sel = null; V.open = false; render(); });
     case 'edit': return editDialog(c);
     case 'to-board': return boardDialog(c);
     case 'open-board': return o.openBoard(c.board_client_id);

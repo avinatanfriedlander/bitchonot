@@ -70,7 +70,7 @@ export async function signOut() { location.search = ''; }
 export function onAuthChange() { return { data: { subscription: { unsubscribe() {} } } }; }
 export async function currentMember() { return me; }
 export async function loadAll() {
-  return { clients: clients.map((c) => ({ ...c })), items: items.map((i) => ({ ...i })), reminders: reminders.map((r) => ({ ...r })), templates: templates.map((t) => ({ ...t })), intake_clients: intake.map((c) => ({ ...c })), intake_docs: intakeDocs.map((d) => ({ ...d })) };
+  return { clients: clients.map((c) => ({ ...c })), items: items.map((i) => ({ ...i })), reminders: reminders.map((r) => ({ ...r })), templates: templates.map((t) => ({ ...t })), intake_clients: intake.map((c) => ({ ...c })), intake_docs: intakeDocs.map((d) => ({ ...d })), case_files: caseFiles.map((c) => ({ ...c })), case_banks: caseBanks.map((c) => ({ ...c })) };
 }
 export function subscribe(onChange, onStatus) { listener = onChange; onStatus && onStatus('SUBSCRIBED'); return () => { listener = () => {}; }; }
 
@@ -147,4 +147,22 @@ export async function intakeToBoard(id, deal_type, bank) {
   if (!c.board_client_id) Object.assign(c, { board_client_id: await createClient({ name: c.name, deal_type, bank }), archived: true });
   return c.board_client_id;
 }
+// ===== הכרטיס של התיק לדוגמה =====
+const caseFiles = [], caseBanks = [];
+export async function saveCase(row) {
+  let f = caseFiles.find((x) => x.sheet_name === row.sheet_name);
+  if (!f) { f = { id: uid(), contract_date: null, start_date: null, remind_month: true, remind_half: true, intake_client_id: null, board_client_id: null }; caseFiles.push(f); }
+  Object.assign(f, row);
+  if ('start_date' in row) {
+    reminders.filter((r) => r.case_id === f.id).forEach((r) => { r.status = 'cancelled'; });
+    const rem = (date, months, recipient, kind) => { const d = new Date(date + 'T07:00:00Z'); d.setUTCMonth(d.getUTCMonth() + months); if (d > new Date()) reminders.push({ id: uid(), item_id: null, client_id: null, case_id: f.id, recipient, kind, send_at: d.toISOString(), text: 'תזכורת', status: 'pending' }); };
+    if (f.contract_date && f.remind_month) rem(f.contract_date, 1, 'avinatan', 'contract-month');
+    if (f.contract_date && f.remind_half) rem(f.contract_date, 6, 'avinatan', 'contract-half');
+    if (f.start_date) for (const r of ['avinatan', 'rafael']) rem(f.start_date, -1, r, 'start-month');
+  }
+  return { ...f };
+}
+export async function addCaseBank(row) { const b = { id: uid(), status: 'selected', note: null, requested_by: null, status_at: new Date().toISOString(), ...row }; caseBanks.push(b); return { ...b }; }
+export async function updateCaseBank(id, p) { return patch(caseBanks, 'case_banks', id, { ...p, status_at: new Date().toISOString(), ...(p.status === 'requested' ? { requested_by: me.display_name } : p.status === 'selected' ? { requested_by: null, note: null } : {}) }); }
+export async function deleteCaseBank(id) { caseBanks.splice(caseBanks.findIndex((b) => b.id === id), 1); }
 export { controlCall } from './control-demo.js';

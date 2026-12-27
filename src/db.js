@@ -30,16 +30,16 @@ export async function currentMember() {
 export async function loadAll() {
   // בעמודים: השרת מחזיר עד 1000 שורות בכל בקשה, ובלי זה פריטים היו נעלמים בשקט
   const all = (table, col) => fetchAllPages(async (a, b) => must(await sb.from(table).select('*').order(col).order('id').range(a, b)));
-  const [clients, items, reminders, templates, intake_clients, intake_docs] = await Promise.all([
+  const [clients, items, reminders, templates, intake_clients, intake_docs, case_files, case_banks] = await Promise.all([
     all('clients', 'created_at'), all('items', 'position'), all('reminders', 'send_at'), all('doc_templates', 'position'),
-    all('intake_clients', 'created_at'), all('intake_docs', 'position'),
+    all('intake_clients', 'created_at'), all('intake_docs', 'position'), all('case_files', 'created_at'), all('case_banks', 'created_at'),
   ]);
-  return { clients, items, reminders, templates, intake_clients, intake_docs };
+  return { clients, items, reminders, templates, intake_clients, intake_docs, case_files, case_banks };
 }
 
 export function subscribe(onChange, onStatus) {
   const ch = sb.channel('board');
-  for (const table of ['clients', 'items', 'reminders', 'intake_clients', 'intake_docs']) {
+  for (const table of ['clients', 'items', 'reminders', 'intake_clients', 'intake_docs', 'case_files', 'case_banks']) {
     ch.on('postgres_changes', { event: '*', schema: 'public', table }, (p) => onChange(table, p.eventType, p.eventType === 'DELETE' ? p.old : p.new));
   }
   ch.subscribe((status) => onStatus && onStatus(status));
@@ -88,6 +88,12 @@ export const updateIntakeDoc = (id, patch) => one(sb.from('intake_docs').update(
 export const addIntakeDocs = async (rows) => must(await sb.from('intake_docs').insert(rows).select());
 export const deleteIntakeDoc = async (id) => { must(await sb.from('intake_docs').delete().eq('id', id)); };
 export const intakeToBoard = async (id, deal, bank) => must(await sb.rpc('intake_to_board', { p_id: id, p_deal_type: deal, p_bank: bank }));
+
+// הכרטיס של התיק (PRD R50–R56). השורה נפתחת בפעם הראשונה ששומרים משהו, לפי השם בגיליון.
+export const saveCase = (row) => one(sb.from('case_files').upsert(row, { onConflict: 'sheet_name' }));
+export const addCaseBank = (row) => one(sb.from('case_banks').insert(row));
+export const updateCaseBank = (id, patch) => one(sb.from('case_banks').update(patch).eq('id', id));
+export const deleteCaseBank = async (id) => { if (!must(await sb.from('case_banks').delete().eq('id', id).select('id')).length) throw new Error('not-allowed'); };
 
 // לוח הבקרה: בקשה לשער בגוגל עם כרטיס הכניסה. כרטיס שפג – מרעננים ומנסים שוב פעם אחת.
 export async function controlCall(fn, args = []) {

@@ -22,7 +22,7 @@ const store = { get: (k) => { try { return localStorage.getItem('lb-' + k); } ca
 const $ = (id) => document.getElementById(id);
 const today = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
 
-const S = { me: '', viewAs: '', tab: 'waiting', q: '', mgr: 'הכל', station: '', urgent: false, late: false, noOwner: false, data: null, err: '', openRow: null, gone: {}, loading: false, tk: '', tkc: '', noteOpen: {}, shot: null, meetOpen: false };
+const S = { me: '', viewAs: '', tab: 'waiting', q: '', mgr: 'הכל', station: '', urgent: false, late: false, noOwner: false, data: null, err: '', openRow: null, gone: {}, loading: false, tk: '', tkc: '', noteOpen: {}, shot: null, meetOpen: false, move: '' };
 let root = null, opts = null, dlg = null, timer = null;
 
 const clients = () => K.clients(S.data);
@@ -60,7 +60,8 @@ export async function load() {
   render();
 }
 const insList = () => opts?.insWaiting?.(S.viewAs || S.me) || [];
-export const waitingCount = () => (S.data ? parts().total : 0) + insList().length;
+const bankList = () => opts?.card?.waiting(S.viewAs || S.me) || [];
+export const waitingCount = () => (S.data ? parts().total : 0) + insList().length + bankList().length;
 // שורות ביטוח וחתימה ירוקה מלוח הבטחונות: אדום = מחכה לפעולה שלך, כתום = ביקשת וקלוד עוד לא טיפל
 function insCard({ item, client, kind }) {
   const red = item.ins_status === 'needs_id' || item.ins_status === 'ready';
@@ -78,7 +79,7 @@ const stationTag = (c) => { const s = K.stationOf(c.stage); return s === K.NOWHE
 function clientCard(c, why, canHide) {
   const late = K.isLate(c, today());
   return `<div class="k-card k-pick" data-krow="${c.row}" tabindex="0" role="button">` +
-    `<div class="k-row"><span class="k-name">${esc(c.name)}</span>${c.urgent ? '<span class="k-tag hot">דחוף</span>' : ''}${late ? '<span class="k-tag late">תאריך ביצוע עבר</span>' : ''}` +
+    `<div class="k-row"><span class="k-name">${esc(c.name)}</span>${c.urgent ? '<span class="k-tag hot">דחוף</span>' : ''}${late ? '<span class="k-tag late">תאריך ביצוע עבר</span>' : ''}${opts.card?.tag(c) || ''}` +
     `<span class="k-tag st">${esc(stationTag(c))}</span>${K.isContractorLoan(c) ? '<span class="k-tag">הלוואת קבלן</span>' : ''}${K.hasOwner(c) ? `<span class="k-tag">${esc(c.mgr)}</span>` : '<span class="k-tag warn">בלי אחראי</span>'}${c.claude && !c.claude.includes('איסוף מסמכים') ? `<span class="k-tag">${esc(c.claude)}</span>` : ''}` +
     (canHide ? `<button class="k-hide" type="button" data-khide="${c.row}" aria-label="להוריד את ${esc(c.name)} מהרשימה">להוריד מהרשימה</button>` : '') + '</div>' +
     (why ? `<p class="k-note">${esc(why)}</p>` : c.notes ? `<p class="k-note">${esc(String(c.notes).slice(0, 220))}</p>` : '') + '</div>';
@@ -135,11 +136,12 @@ function viewWaiting() {
   const w = parts();
   const sec = (title, sub, list, fn) => `<h2>${title} <small>${sub}</small></h2>` + (list.length ? list.map(fn).join('') : '<div class="k-empty">אין כאן כלום כרגע.</div>');
   const upd = S.data ? new Date(S.data.at) : null;
-  const ins = insList(), total = w.total + ins.length;
+  const ins = insList(), banks = bankList(), total = w.total + ins.length + banks.length;
   return `<p class="k-hello">${total ? `יש ${total} דברים שמחכים ל${esc(S.viewAs)}` : `אין כרגע שום דבר שמחכה ל${esc(S.viewAs)}`}</p>` +
     `<p class="k-sub">מהישן לחדש${upd && !isNaN(upd) ? '. עודכן ב-' + upd.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' }) : ''}. דחוף = מסומן "דחוף" בעמודה "תיעדוף יומי" בגיליון.</p>` +
     errBox() +
     (ins.length ? `<h2>ביטוחים וחתימות <small>מלוח הבטחונות. אדום = מחכה לפעולה שלך</small></h2>` + ins.map(insCard).join('') : '') +
+    (banks.length ? '<h2>הגשות לבנקים <small>אדום = מחכה לפעולה שלך</small></h2>' + banks.map(opts.card.waitingCard).join('') : '') +
     taskBox() +
     sec('שאלות, החלטות ואישורים', 'מקלוד. אחרי שעונים, זה יורד מהרשימה', w.mine, pendingCard) +
     sec('דחופים', 'מסומנים "דחוף" בגיליון. לשנות: לחיצה על התיק', w.urgent, (c) => clientCard(c, '', true)) +
@@ -174,11 +176,18 @@ function viewClients() {
 }
 const filtered = () => !!(S.station || S.q || S.mgr !== 'הכל' || S.urgent || S.late || S.noOwner);
 const clearFilters = () => Object.assign(S, { station: '', q: '', mgr: 'הכל', urgent: false, late: false, noOwner: false });
+// העברת לקוח לשלב הבא מתוך "מצב המערכת" (R57)
+function moveBox() {
+  const list = clients().sort((x, y) => x.name.localeCompare(y.name, 'he'));
+  if (!list.length) return '';
+  return `<div class="k-card k-task"><h2>העבר לקוח לשלב הבא</h2><div class="k-row"><select id="kmv" aria-label="איזה לקוח להעביר"><option value="">בחר לקוח</option>${list.map((c) => `<option value="${esc(c.name)}" ${S.move === c.name ? 'selected' : ''}>${esc(c.name)} – ${esc(stationTag(c))}</option>`).join('')}</select>` +
+    '<button class="k-btn" id="kmvGo" type="button">העבר לשלב הבא</button></div><p class="k-note">לפני השמירה נפתח חלון עם השלב הבא, ואפשר לבחור שלב אחר. השלב נשמר גם בגיליון.</p></div>';
+}
 function viewSystem() {
   const pc = K.pcState(S.data?.system), byName = {};
   (S.data?.system || []).forEach((t) => { if (t.id !== 'heartbeat') byName[t.name] = t; });
   const reqs = S.data ? S.data.requests.slice().sort((x, y) => String(y.at).localeCompare(String(x.at))).slice(0, 30) : [];
-  return `<p class="k-hello">${esc(S.data ? pc.text : 'טוען…')}</p><p class="k-sub">כל העבודה האוטומטית רצה על המחשב הנייח במשרד. כשהוא כבוי, הכול נעצר.</p>` + errBox() +
+  return `<p class="k-hello">${esc(S.data ? pc.text : 'טוען…')}</p><p class="k-sub">כל העבודה האוטומטית רצה על המחשב הנייח במשרד. כשהוא כבוי, הכול נעצר.</p>` + errBox() + moveBox() +
     '<p class="k-info">כל משימה מדווחת לכאן בסוף כל ריצה. "אין דיווח" אומר שהיא עוד לא רצה מאז החיבור.</p>' +
     '<h2>המשימות האוטומטיות</h2>' + TASKS.map((n) => {
       const t = byName[n]; const ok = t && String(t.ok).toUpperCase() !== 'FALSE';
@@ -217,7 +226,7 @@ function clientDialog(c) {
   const reqs = S.data.requests.filter((r) => Number(r.row) === c.row && r.client === c.name).sort((x, y) => String(y.at).localeCompare(String(x.at)));
   const f = (k, v) => (v ? `<dt>${k}</dt><dd>${esc(v)}</dd>` : '');
   const msg = S.data.messages.filter((m) => m.client === c.name).sort((x, y) => String(y.at).localeCompare(String(x.at)))[0];
-  return `<h3>${esc(c.name)}</h3><div class="k-row">${c.urgent ? '<span class="k-tag hot">דחוף</span>' : ''}<span class="k-tag st">${esc(stationTag(c))}</span></div>` +
+  return `<h3>${esc(c.name)}</h3><div class="k-row">${c.urgent ? '<span class="k-tag hot">דחוף</span>' : ''}<span class="k-tag st">${esc(stationTag(c))}</span></div>` + (opts.card?.html(c) || '') + '<h2>פרטים מהגיליון</h2>' +
     `<dl>${f('תאריך ביצוע משכנתא', c.mortgageExec)}${f('מתפעלת', c.op)}${f('סוג עסקה', c.deal)}${f('עדכון מסמכים מקלוד', c.claudeDocs)}${f('הוגשו לבנקים', c.submitted)}${f('איזה בנק נסגר', c.bankClosed)}${f('תוקף אישור', c.expiry)}${f('ביטוח', c.insurance)}${f('הערות לרוחמי', c.ruchami)}</dl>` +
     meetingsBox(c) +
     (msg ? `<h2>הודעה מוכנה ללקוח <small>${esc(K.since(msg.at))}</small></h2><div class="k-card k-text">${esc(msg.text)}</div><button class="k-btn" type="button" data-kmsg="${esc(msg._row)}">העתק הודעה</button>` : '') +
@@ -240,7 +249,7 @@ export function render() {
   if (!root || !root.isConnected) return;
   const a = document.activeElement, aid = a?.id, pos = a?.selectionStart;
   // לא מוחקים משהו באמצע כתיבה
-  if (aid && root.contains(a) && (aid.startsWith('kans-') || aid.startsWith('kld-') || aid === 'ktk' || aid === 'ktkc')) return;
+  if (aid && root.contains(a) && (aid.startsWith('kans-') || aid.startsWith('kld-') || aid === 'ktk' || aid === 'ktkc' || aid === 'kmv')) return;
   root.innerHTML = head() + (S.tab === 'clients' ? viewClients() : S.tab === 'system' ? viewSystem() : viewWaiting());
   if (aid === 'kq' && $('kq')) { $('kq').focus(); try { $('kq').setSelectionRange(pos, pos); } catch {} }
 }
@@ -254,6 +263,18 @@ function setLocal(row, col, v) {
   const i = row - 2, map = { B: ['a', 1], C: ['a', 2], E: ['a', 4], F: ['a', 5], G: ['a', 6], K: ['b', 1] }[col];
   if (S.data[map[0]][i]) S.data[map[0]][i][map[1]] = v;
 }
+// לכרטיס של התיק: שינוי שלב בגיליון, רענון וסגירה
+export const stages = () => K.realStages([...(S.data?.lists?.C || []), ...distinct('C')]).sort((x, y) => K.stageKey(x) - K.stageKey(y));
+export const sheetClients = () => clients();
+export async function setStage(c, stage) {
+  if (!stage) throw new Error('no-stage');
+  await opts.call('saveClient', [c.row, c.name, { C: stage }]);
+  setLocal(c.row, 'C', stage); c.stage = stage;
+  if ($('kfC')) $('kfC').innerHTML = optionsFor('C', stage, distinct('C'));
+  render(); load();
+}
+export function refreshCard() { const c = dlg?.open && byRow(S.openRow); if (c) opts.card?.refresh(c); render(); }
+export const closeDialog = () => dlg?.close();
 function saveClient() {
   const c = byRow(S.openRow); if (!c) return;
   const now = { B: $('kfB').value, C: $('kfC').value, F: $('kfF').value, G: $('kfG').value, E: $('kfE').value };
@@ -322,15 +343,18 @@ function lateSave(row) {
 function onClick(e) {
   const t = e.target.closest('button,[data-krow]'); if (!t || !(root.contains(t) || dlg.contains(t))) return;
   const ds = t.dataset;
+  if (dlg.contains(t) && ds.kc && byRow(S.openRow)) { opts.card.onClick(e, byRow(S.openRow)); return; }
   if (ds.kme) { S.viewAs = ds.kme; store.set('view', S.viewAs); render(); }
   else if (ds.kstation !== undefined) { S.station = S.station === ds.kstation ? '' : ds.kstation; render(); root.querySelector(`[data-kstation="${ds.kstation}"]`)?.focus({ preventScroll: true }); }
   else if (ds.kflag !== undefined) { if (ds.kflag) S[ds.kflag] = !S[ds.kflag]; else clearFilters(); render(); root.querySelector(`[data-kflag="${ds.kflag}"]`)?.focus({ preventScroll: true }); }
+  else if (t.id === 'kmvGo') { const c = clients().find((x) => x.name === S.move); if (c) opts.card.move(c, () => { S.move = ''; render(); }); else toast('בחר קודם לקוח', true); }
   else if (t.id === 'kclr') { clearFilters(); render(); }
   else if (t.id === 'kxbtn') dlg.close();
   else if (t.id === 'ksave') saveClient();
   else if (t.id === 'ktkSend') sendTask();
   else if (t.id === 'kpc') opts.goto?.('system');
   else if (ds.kins) opts.openClient?.(ds.kins);
+  else if (ds.kcase) { const c = clients().find((x) => x.name === ds.kcase); if (c) openClient(c.row); else toast('התיק לא נמצא בגיליון. אולי השם שונה', true); }
   else if (ds.kaction) addRequest(ds.kaction);
   else if (ds.kmsg) { const m = S.data.messages.find((x) => String(x._row) === ds.kmsg); if (m) copy(m.text); }
   else if (ds.kcopy) { const p = S.data.pending.find((x) => x.id === ds.kcopy); if (p) copy(p.approvalText || p.text); }
@@ -355,6 +379,7 @@ export function mountControl(el, o) {
     document.body.appendChild(dlg);
     dlg.addEventListener('close', () => { S.openRow = null; });
     dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); else onClick(e); });
+    dlg.addEventListener('change', (e) => { const c = byRow(S.openRow); if (c) opts.card?.onChange(e, c); });
     document.addEventListener('paste', (e) => {
       if (e.target.id !== 'ktk' || !e.clipboardData) return;
       for (const it of e.clipboardData.items || []) if (it.kind === 'file' && /^image\//.test(it.type)) { e.preventDefault(); readShot(it.getAsFile()); return; }
@@ -368,7 +393,7 @@ export function mountControl(el, o) {
     root.addEventListener('click', onClick);
     root.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.dataset?.krow && e.target.classList.contains('k-card')) { e.preventDefault(); openClient(+e.target.dataset.krow); } });
     root.addEventListener('input', (e) => { if (e.target.id === 'kq') { S.q = e.target.value; render(); } else if (e.target.id === 'ktk') S.tk = e.target.value; else if (e.target.id === 'ktkc') S.tkc = e.target.value; });
-    root.addEventListener('change', (e) => { if (e.target.id === 'kmgr') { S.mgr = e.target.value; render(); } else if (e.target.id === 'ktkf') { readShot(e.target.files?.[0]); e.target.value = ''; } });
+    root.addEventListener('change', (e) => { if (e.target.id === 'kmgr') { S.mgr = e.target.value; render(); } else if (e.target.id === 'kmv') S.move = e.target.value; else if (e.target.id === 'ktkf') { readShot(e.target.files?.[0]); e.target.value = ''; } });
     root.addEventListener('toggle', (e) => { if (e.target.id === 'kmeetBox') S.meetOpen = e.target.open; }, true);
   }
 }

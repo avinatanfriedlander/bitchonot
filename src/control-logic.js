@@ -74,11 +74,11 @@ export function clients(data) {
 export const STATIONS = [
   { id: 1, name: 'הקמה', keys: [4, 17], what: 'מקימים תיקייה, סמארט, קישור חתימה והודעת פתיחה.', next: 'הכול הוקם וההודעה ללקוח מוכנה' },
   { id: 2, name: 'איסוף מסמכים', keys: [5, 6], what: 'מתייקים, בודקים ומכינים הודעת השלמות.', next: 'כל המסמכים תקינים והלקוח חתם' },
-  { id: 3, name: 'אישור עקרוני', keys: [7, 8], what: 'מכינים מכתב מסכם ומגישים לבנקים.', next: 'האישור תויק, עם סכום ותוקף' },
+  { id: 3, name: 'אישור עקרוני', keys: [7, 8], what: 'מכינים מכתב מסכם, בוחרים בנקים ומגישים.', next: 'האישור תויק, עם סכום ותוקף' },
   { id: 4, name: 'חוזה', keys: [9], what: 'מחכים שהלקוח יחתום על חוזה.', next: 'החוזה החתום תויק ונבדק' },
-  { id: 5, name: 'פגישה עם אבינתן', keys: [11, 18], what: 'קובעים פגישה ומסכמים אותה.', next: 'הסיכום מוכן' },
-  { id: 6, name: 'ממתינים להתחלה', keys: [12, 19], what: 'מחכים לתאריך שבו מתחילים.', next: 'התאריך הגיע והניירת חודשה' },
-  { id: 7, name: 'משא ומתן', keys: [2], what: 'משווים הצעות מהבנקים.', next: 'נבחרו בנק ותמהיל' },
+  { id: 5, name: 'פגישה עם אבינתן', keys: [11, 18], what: 'קובעים פגישה ומסכמים אותה.', next: 'הסיכום מוכן. אם אבינתן ביקש מסמכים, התיק חוזר לאיסוף מסמכים' },
+  { id: 6, name: 'ממתינים להתחלת תהליך', keys: [12, 19], what: 'מחכים לתאריך שבו מתחילים. חודש לפני נשלחת תזכורת לוודא שהכול קיים.', next: 'התאריך הגיע והניירת חודשה' },
+  { id: 7, name: 'משא ומתן', keys: [2], what: 'בוחרים לאילו בנקים מגישים, ומשווים הצעות.', next: 'נבחרו בנק ותמהיל' },
   { id: 8, name: 'בטחונות', keys: [1], word: 'שמאות', what: 'אוספים את מה שהבנק ביקש, בלשונית "בטחונות".', next: 'כל השורות בלוח הבטחונות מסומנות' },
   { id: 9, name: 'בחינה', keys: [3], what: 'הבנק בודק את התיק.', next: 'הבנק ביצע, והסכום תואם להוראות החתומות' },
   { id: 10, name: 'בוצע', keys: [10], what: 'שולחים הודעה ללקוח וסוגרים את יתרת שכר הטרחה.', next: 'ההודעה יצאה והיתרה טופלה' },
@@ -90,6 +90,17 @@ export const NOWHERE = { id: 'none', name: 'בלי שלב', keys: [], what: 'ה�
 export function stationOf(stage) {
   const k = stageKey(stage);
   return [...STATIONS, SHELF].find((s) => s.keys.includes(k)) || STATIONS.find((s) => s.word && String(stage).includes(s.word)) || NOWHERE;
+}
+// השלב בגיליון שמתאים לתחנה. שלבים של "לא רלוונטי" לא מוצעים אף פעם: הם מעלימים את התיק.
+export const realStages = (list) => [...new Set(list.map((s) => String(s || '').trim()).filter((s) => s && !s.includes('לא רלוונטי')))];
+export function stageFor(station, list) {
+  const all = realStages(list);
+  for (const k of station.keys) { const s = all.find((x) => stageKey(x) === k); if (s) return s; }
+  return '';
+}
+export function nextStage(stage, list) {
+  const at = STATIONS.indexOf(stationOf(stage));
+  return at < 0 || at === STATIONS.length - 1 ? '' : stageFor(STATIONS[at + 1], list);
 }
 export const stationById = (id) => [...STATIONS, SHELF, NOWHERE].find((s) => String(s.id) === String(id));
 const order = (s) => (s.id === 'shelf' ? 90 : s.id === 'none' ? 99 : s.id);
