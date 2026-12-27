@@ -25,7 +25,7 @@ export function render() {
   const stuck = active.filter((c) => N.isStuck(c, docsOf(c.id))).length;
   el('iStats').innerHTML = `<div class="stat"><b>${active.length}</b><span>באיסוף מסמכים</span></div>
     <div class="stat"><b>${ready}</b><span>מוכנים למכתב מסכם</span></div>
-    <div class="stat"><b>${stuck}</b><span>${N.STUCK_DAYS} ימים בלי מסמך</span></div>`;
+    <div class="stat" title="לא הגיע מסמך חדש כבר ${N.STUCK_DAYS} ימים או יותר"><b>${stuck}</b><span>לקוחות תקועים</span></div>`;
   const archived = S().intake_clients.length - active.length;
   el('iBanners').innerHTML = [
     V.archive ? '<div class="banner">מציג לקוחות שסיימו איסוף<button class="btn" data-i="archive-view">חזרה לאיסוף</button></div>' : '',
