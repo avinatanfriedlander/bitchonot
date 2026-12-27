@@ -2,6 +2,7 @@
 // נטען רק במחשב המקומי (localhost) עם ?demo בכתובת. לא נשמר כלום.
 import { buildTemplateSeed } from './templates.js';
 import { reorder } from './logic.js';
+import { buildDocs } from './intake-logic.js';
 
 const uid = () => crypto.randomUUID();
 const me = { email: 'demo@local', display_name: 'אבינתן פרידלנדר', role: 'admin' };
@@ -69,7 +70,7 @@ export async function signOut() { location.search = ''; }
 export function onAuthChange() { return { data: { subscription: { unsubscribe() {} } } }; }
 export async function currentMember() { return me; }
 export async function loadAll() {
-  return { clients: clients.map((c) => ({ ...c })), items: items.map((i) => ({ ...i })), reminders: reminders.map((r) => ({ ...r })), templates: templates.map((t) => ({ ...t })) };
+  return { clients: clients.map((c) => ({ ...c })), items: items.map((i) => ({ ...i })), reminders: reminders.map((r) => ({ ...r })), templates: templates.map((t) => ({ ...t })), intake_clients: intake.map((c) => ({ ...c })), intake_docs: intakeDocs.map((d) => ({ ...d })) };
 }
 export function subscribe(onChange, onStatus) { listener = onChange; onStatus && onStatus('SUBSCRIBED'); return () => { listener = () => {}; }; }
 
@@ -120,5 +121,30 @@ export async function saveTemplates(deal_type, bank, rows) {
   templates = templates.filter((t) => !(t.deal_type === deal_type && t.bank === bank))
     .concat(rows.map((r, i) => ({ id: uid(), deal_type, bank, position: i + 1, title: r.title, optional: !!r.optional })));
   return templates.map((t) => ({ ...t }));
+}
+// ===== איסוף מסמכים לדוגמה =====
+const intake = [], intakeDocs = [];
+const stamp = (d) => Object.assign(d, { received_on: d.status === 'missing' ? null : d.received_on || dayOff(0), done_by: d.status === 'ok' ? me.display_name : null, done_at: d.status === 'ok' ? new Date().toISOString() : null });
+function seedIntake(c, docs, statuses = [], opened = 0) {
+  const id = uid();
+  intake.push({ id, notes: null, manager: null, deal_type: null, archived: false, board_client_id: null, opened_on: dayOff(-opened), created_at: new Date().toISOString(), ...c });
+  docs.forEach((d, i) => intakeDocs.push(stamp({ id: uid(), client_id: id, position: i + 1, status: statuses[i % (statuses.length || 1)] || 'missing', note: null, ask: null, manual: false, removed: false, received_on: statuses.length ? dayOff(-opened) : null, ...d })));
+  return id;
+}
+const couple = [{ name: 'דוד', role: 'לווה', work: ['שכיר'] }, { name: 'שרה', role: 'לווה', work: ['עצמאי'] }, { name: 'משה', role: 'ערב', work: ['אברך', 'קצבה'] }];
+seedIntake({ name: 'משפחת מזרחי', manager: 'פניאל', deal_type: 'יד שנייה', people: couple, notes: 'ממתינים לחוזה' }, buildDocs(couple, { privateClient: true }), ['ok', 'ok', 'missing', 'bad', 'ok', 'check'], 7);
+seedIntake({ name: 'משפחת אוחיון', deal_type: 'מחזור', people: couple.slice(0, 1) }, buildDocs(couple.slice(0, 1), { property: 'מחזור' }), ['ok'], 2);
+seedIntake({ name: 'משפחת ביטון', people: couple.slice(0, 2) }, buildDocs(couple.slice(0, 2), { joint: true }));
+Object.assign(intakeDocs.find((d) => d.status === 'bad'), { note: 'הגיע חודש אחד בלבד', ask: 'עובר ושב של שלושה חודשים מלאים' });
+export async function createIntake({ docs, ...c }) { return seedIntake({ ...c, manager: c.manager || null, deal_type: c.deal_type || null, notes: c.notes || null }, docs); }
+export async function updateIntake(id, p) { return patch(intake, 'intake_clients', id, p); }
+export async function deleteIntake(id) { intake.splice(intake.findIndex((c) => c.id === id), 1); for (let i = intakeDocs.length; i--;) if (intakeDocs[i].client_id === id) intakeDocs.splice(i, 1); emit('intake_clients', 'DELETE', { id }); }
+export async function updateIntakeDoc(id, p) { const d = intakeDocs.find((x) => x.id === id); Object.assign(d, p); return patch(intakeDocs, 'intake_docs', id, stamp(d)); }
+export async function addIntakeDocs(rows) { return rows.map((r) => { const d = stamp({ id: uid(), status: 'missing', note: null, ask: null, removed: false, received_on: null, ...r }); intakeDocs.push(d); return { ...d }; }); }
+export async function deleteIntakeDoc(id) { intakeDocs.splice(intakeDocs.findIndex((d) => d.id === id), 1); emit('intake_docs', 'DELETE', { id }); }
+export async function intakeToBoard(id, deal_type, bank) {
+  const c = intake.find((x) => x.id === id);
+  if (!c.board_client_id) Object.assign(c, { board_client_id: await createClient({ name: c.name, deal_type, bank }), archived: true });
+  return c.board_client_id;
 }
 export { controlCall } from './control-demo.js';

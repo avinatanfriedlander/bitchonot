@@ -30,15 +30,16 @@ export async function currentMember() {
 export async function loadAll() {
   // בעמודים: השרת מחזיר עד 1000 שורות בכל בקשה, ובלי זה פריטים היו נעלמים בשקט
   const all = (table, col) => fetchAllPages(async (a, b) => must(await sb.from(table).select('*').order(col).order('id').range(a, b)));
-  const [clients, items, reminders, templates] = await Promise.all([
+  const [clients, items, reminders, templates, intake_clients, intake_docs] = await Promise.all([
     all('clients', 'created_at'), all('items', 'position'), all('reminders', 'send_at'), all('doc_templates', 'position'),
+    all('intake_clients', 'created_at'), all('intake_docs', 'position'),
   ]);
-  return { clients, items, reminders, templates };
+  return { clients, items, reminders, templates, intake_clients, intake_docs };
 }
 
 export function subscribe(onChange, onStatus) {
   const ch = sb.channel('board');
-  for (const table of ['clients', 'items', 'reminders']) {
+  for (const table of ['clients', 'items', 'reminders', 'intake_clients', 'intake_docs']) {
     ch.on('postgres_changes', { event: '*', schema: 'public', table }, (p) => onChange(table, p.eventType, p.eventType === 'DELETE' ? p.old : p.new));
   }
   ch.subscribe((status) => onStatus && onStatus(status));
@@ -78,6 +79,15 @@ export async function saveTemplates(deal_type, bank, rows) {
   must(await sb.rpc('save_templates', { p_deal_type: deal_type, p_bank: bank, p_rows: rows.map((r) => ({ title: r.title, optional: !!r.optional })) }));
   return must(await sb.from('doc_templates').select('*').order('position'));
 }
+
+// איסוף מסמכים (PRD R39–R44)
+export const createIntake = async (c) => must(await sb.rpc('create_intake', { p_name: c.name, p_manager: c.manager || '', p_deal_type: c.deal_type || '', p_notes: c.notes || '', p_people: c.people, p_docs: c.docs }));
+export const updateIntake = (id, patch) => one(sb.from('intake_clients').update(patch).eq('id', id));
+export const deleteIntake = async (id) => { if (!must(await sb.from('intake_clients').delete().eq('id', id).select('id')).length) throw new Error('not-allowed'); };
+export const updateIntakeDoc = (id, patch) => one(sb.from('intake_docs').update(patch).eq('id', id));
+export const addIntakeDocs = async (rows) => must(await sb.from('intake_docs').insert(rows).select());
+export const deleteIntakeDoc = async (id) => { must(await sb.from('intake_docs').delete().eq('id', id)); };
+export const intakeToBoard = async (id, deal, bank) => must(await sb.rpc('intake_to_board', { p_id: id, p_deal_type: deal, p_bank: bank }));
 
 // לוח הבקרה: בקשה לשער בגוגל עם כרטיס הכניסה. כרטיס שפג – מרעננים ומנסים שוב פעם אחת.
 export async function controlCall(fn, args = []) {

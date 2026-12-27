@@ -2,6 +2,7 @@
 import * as L from './logic.js';
 import { DEAL_TYPES, BANKS } from './templates.js';
 import * as Control from './control.js';
+import * as Intake from './intake.js';
 
 const DEMO = ['localhost', '127.0.0.1'].includes(location.hostname) && new URLSearchParams(location.search).has('demo');
 // קישור "שכחתי סיסמה" חוזר עם type=recovery בכתובת. קוראים את זה לפני שספריית הכניסה מנקה את הכתובת.
@@ -9,8 +10,8 @@ let RECOVERY = /type=recovery/.test(location.hash);
 const db = await import(DEMO ? './demo-db.js' : './db.js');
 
 const S = {
-  me: null, clients: [], items: [], reminders: [], templates: [],
-  sel: null, q: '', archive: false, view: 'board', live: 'ok', addOpen: false, tab: 'docs', waiting: 0, sort: (() => { try { return localStorage.getItem('lb-sort') || 'default'; } catch { return 'default'; } })(),
+  me: null, clients: [], items: [], reminders: [], templates: [], intake_clients: [], intake_docs: [],
+  sel: null, q: '', archive: false, view: 'board', live: 'ok', addOpen: false, tab: (() => { try { return localStorage.getItem('lb-tab') === 'intake' ? 'intake' : 'docs'; } catch { return 'docs'; } })(), waiting: 0, sort: (() => { try { return localStorage.getItem('lb-sort') || 'default'; } catch { return 'default'; } })(),
   rules: { type: DEAL_TYPES[0], bank: BANKS[0], rows: null, dirty: false },
 };
 const app = document.getElementById('app');
@@ -117,7 +118,7 @@ function renderLogin(mode = 'in', error = '') {
   app.innerHTML = `
   <main class="login"><form class="box" id="login" novalidate>
     <img src="assets/logo.png" alt="פרידלנדר">
-    <h1>לוח בטחונות</h1>
+    <h1>פרידלנדר משכנתאות</h1>
     <div class="tabs" role="tablist">
       <button type="button" role="tab" aria-selected="${mode === 'in'}" data-mode="in">כניסה</button>
       <button type="button" role="tab" aria-selected="${mode === 'up'}" data-mode="up">הרשמה בפעם הראשונה</button>
@@ -164,7 +165,7 @@ function renderNoAccess(email) {
 function renderShell() {
   app.innerHTML = `
   <header class="top">
-    <div class="brand"><img src="assets/logo-mark.png" alt="פרידלנדר"><span class="sep" aria-hidden="true"></span><h1>לוח בטחונות</h1></div>
+    <div class="brand"><img src="assets/logo-mark.png" alt="פרידלנדר"><span class="sep" aria-hidden="true"></span><h1>פרידלנדר משכנתאות</h1></div>
     <label class="search"><span class="sr">חיפוש לקוח</span>${I.search}<input id="q" data-key="q" type="search" placeholder="חיפוש לקוח" value="${esc(S.q)}"></label>
     <div class="top-actions">
       <button class="btn primary" data-act="new-client">${I.plus}<span class="lbl-long">לקוח חדש</span><span class="lbl-short">חדש</span></button>
@@ -178,9 +179,10 @@ function renderShell() {
   refresh();
 }
 
-const TABS = [['docs', 'בטחונות'], ['waiting', 'מחכה לך'], ['clients', 'הלקוחות'], ['system', 'מצב המערכת']];
+const TABS = [['intake', 'איסוף מסמכים'], ['docs', 'בטחונות'], ['waiting', 'משימות'], ['clients', 'הלקוחות'], ['system', 'מצב המערכת']];
 function setTab(t) {
   S.tab = t;
+  try { localStorage.setItem('lb-tab', t); } catch {}
   document.querySelectorAll('.navtabs button').forEach((b) => (b.dataset.id === t ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')));
   refresh();
   window.scrollTo(0, 0);
@@ -194,8 +196,11 @@ function setWaiting(n) {
 function refresh() {
   const view = document.getElementById('view');
   if (!view) return;
-  document.body.classList.toggle('tab-ctl', S.tab !== 'docs');
-  if (S.tab !== 'docs') {
+  const ctl = S.tab !== 'docs' && S.tab !== 'intake';
+  document.body.classList.toggle('tab-ctl', ctl);
+  document.body.classList.remove('detail-open');
+  if (S.tab === 'intake') { Control.show(null); return Intake.show(view); }
+  if (ctl) {
     view.innerHTML = '<section class="ctl" id="ctl" aria-label="לוח הבקרה"></section>';
     return Control.show(document.getElementById('ctl'), S.tab);
   }
@@ -215,6 +220,7 @@ function refresh() {
 }
 
 function renderRegions() {
+  if (S.tab === 'intake') return Intake.render();
   if (S.drag) return; // באמצע גרירה לא מציירים מחדש. בסוף הגרירה הכול מצויר עם הנתונים העדכניים
   if (S.view !== 'board' || S.tab !== 'docs' || !document.getElementById('stats')) return;
   const a = document.activeElement, key = a?.dataset?.key, val = a?.value, pos = a?.selectionStart;
@@ -542,7 +548,7 @@ function signHowMenu(btn, item) {
     catch (e) { Object.assign(item, before); renderRegions(); toast(failMsg(e), true); }
   };
   popMenu(btn, [
-    { label: 'עו״ד של הלקוח – התקבל סרוק וחתום', run: run('client', 'סומן. נפתחה משימה: לוודא שהמקור הגיע לבנק') },
+    { label: 'עו״ד של הלקוח – התקבל סרוק וחתום', run: run('client', 'סומן. כשכל המקורות של הלקוחות יהיו מוכנים, תיפתח השורה: מסמכי מקור לקוחות') },
     { label: 'עו״ד בסניף', run: run('branch', 'סומן. נפתחה משימה: לדאוג שעורך דין יגיע לסניף') },
   ]);
 }
@@ -679,7 +685,7 @@ app.addEventListener('click', (e) => {
   const id = b.dataset.id;
   const c = client(S.sel);
   switch (b.dataset.act) {
-    case 'new-client': return clientDialog();
+    case 'new-client': return S.tab === 'intake' ? Intake.newClient() : clientDialog();
     case 'menu': return mainMenu(b);
     case 'tab': return setTab(id);
     case 'select': if (narrow()) S.listY = scrollY; S.sel = id; S.addOpen = false; S.mobileOpen = true; renderRegions(); if (narrow()) scrollTo(0, 0); return;
@@ -805,10 +811,11 @@ let rerenderTimer;
 function applyChange(table, type, row) {
   if (type === 'DELETE') {
     S[table] = S[table].filter((r) => r.id !== row.id);
+    if (table === 'intake_clients') S.intake_docs = S.intake_docs.filter((x) => x.client_id !== row.id);
     if (table === 'clients') { S.items = S.items.filter((x) => x.client_id !== row.id); S.reminders = S.reminders.filter((x) => x.client_id !== row.id); }
   } else upsert(table, row);
   clearTimeout(rerenderTimer);
-  rerenderTimer = setTimeout(() => { if (S.view === 'board') renderRegions(); if (table === 'items') Control.render(); }, 60);
+  rerenderTimer = setTimeout(() => { if (S.view === 'board' || S.tab === 'intake') renderRegions(); if (table === 'items') Control.render(); }, 60);
 }
 function onLive(status) {
   const was = S.live;
@@ -822,6 +829,7 @@ document.addEventListener('visibilitychange', () => {
 addEventListener('resize', () => { if (!narrow()) document.body.classList.remove('detail-open'); });
 
 // ===== הפעלה =====
+let intakeReady = false;
 async function boot() {
   try {
     const s = await db.session();
@@ -834,10 +842,12 @@ async function boot() {
     Control.mountControl(null, {
       call: db.controlCall, toast, onCount: setWaiting,
       goto: (t) => setTab(t),
-      // ביטוחים שמחכים למי שמוצג ב"מחכה לך" (R18), ומעבר ללקוח בלחיצה
+      // ביטוחים שמחכים למי שמוצג ב"משימות" (R18), ומעבר ללקוח בלחיצה
       insWaiting: (name) => L.insWaiting(S.items, S.clients, name),
       openClient: (id) => { S.sel = id; S.archive = false; S.view = 'board'; S.mobileOpen = true; S.addOpen = false; setTab('docs'); },
     });
+    if (!intakeReady) { intakeReady = true; Intake.mount({ S, db, esc, I, demo: DEMO, narrow, isAdmin, dialog, confirmDialog, chipGroup, popMenu, ringHtml, toast, failMsg, upsert, reload, DEAL_TYPES, BANKS,
+      openBoard: (id) => { S.sel = id; S.archive = !!client(id)?.archived; S.view = 'board'; S.mobileOpen = true; S.addOpen = false; setTab('docs'); } }); }
     renderShell();
     db.subscribe(applyChange, onLive);
     Control.load();
