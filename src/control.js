@@ -84,11 +84,25 @@ function clientCard(c, why, canHide) {
     (canHide ? `<button class="k-hide" type="button" data-khide="${c.row}" aria-label="להוריד את ${esc(c.name)} מהרשימה">להוריד מהרשימה</button>` : '') + '</div>' +
     (why ? `<p class="k-note">${esc(why)}</p>` : c.notes ? `<p class="k-note">${esc(String(c.notes).slice(0, 220))}</p>` : '') + '</div>';
 }
+// בחירת אחראי במקום, נשמרת מיד בגיליון. "ממתינים" ו"משימות כלליות" נשארים כמו שהם בגיליון.
+function ownerSelect(c, id = '') {
+  const cur = String(c.mgrRaw).trim(), all = [...new Set(['', ...(S.data?.lists?.G || distinct('G')), cur].map((x) => String(x || '').trim()))];
+  return `<select class="k-own${K.hasOwner(c) ? '' : ' none'}"${id ? ` id="${id}"` : ''} data-kown="${c.row}" aria-label="אחראי על ${esc(c.name)}">${all.map((v) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${v ? esc(K.cleanMgr(v) || v) : 'בלי אחראי'}</option>`).join('')}</select>`;
+}
+function saveOwner(el) {
+  const c = byRow(+el.dataset.kown); if (!c) return;
+  const v = el.value, was = String(c.mgrRaw).trim(); el.disabled = true; el.blur();
+  run('saveClient', [c.row, c.name, { G: v }], () => {
+    setLocal(c.row, 'G', v); el.disabled = false;
+    if (S.openRow === c.row) { if ($('kfG')) $('kfG').value = v; $('kownTop')?.classList.toggle('none', !K.hasOwner(byRow(c.row))); }
+    toast(v ? `${c.name}: האחראי עכשיו ${K.cleanMgr(v) || v}` : `${c.name}: בלי אחראי`); render(); load();
+  }, () => { el.disabled = false; el.value = was; });
+}
 // שורה נמוכה ברשימת "הלקוחות". השלב כבר כתוב בכותרת הקבוצה.
 function clientRow(c) {
   const note = String(c.notes || '').replace(/\s+/g, ' ').trim();
   return `<div class="k-li" data-krow="${c.row}" tabindex="0" role="button"><b>${esc(c.name)}</b>${c.urgent ? '<span class="k-tag hot">דחוף</span>' : ''}${K.isLate(c, today()) ? '<span class="k-tag late">תאריך ביצוע עבר</span>' : ''}${opts.card?.tag(c) || ''}${K.isContractorLoan(c) ? '<span class="k-tag">הלוואת קבלן</span>' : ''}` +
-    `<span class="k-li-note">${esc(note)}</span><span class="k-li-who">${K.hasOwner(c) ? esc(c.mgr) : 'בלי אחראי'}</span></div>`;
+    `<span class="k-li-note">${esc(note)}</span>${ownerSelect(c)}</div>`;
 }
 // הרשימה לפי שלבים: סגורה כשיש הרבה, ונפתחת לבד כשמחפשים או כשנשארו מעט
 function groups(list, auto) {
@@ -174,13 +188,12 @@ function viewClients() {
   const list = all.filter((c) => (!q || c.name.includes(q) || String(c.notes).includes(q)) && (S.mgr === 'הכל' || c.mgr === S.mgr) && (!sel || K.stationOf(c.stage) === sel)
     && (!S.urgent || c.urgent) && (!S.late || K.isLate(c, t)) && (!S.noOwner || !K.hasOwner(c))).sort(K.byStation);
   const kpi = (k, n, label, hot) => `<button class="k-kpi${hot ? ' hot' : ''}" type="button" data-kflag="${k}" aria-pressed="${k ? S[k] : !filtered()}"><b>${n}</b>${label}</button>`;
-  const station = (s) => `<button class="k-st" type="button" data-kstation="${s.id}" aria-pressed="${sel === s}" aria-label="${esc(s.name)}, ${count[s.id] || 0} תיקים"><b>${count[s.id] || 0}</b><span>${esc(s.name)}</span></button>`;
-  const side = (s) => `<button class="k-side" type="button" data-kstation="${s.id}" aria-pressed="${sel === s}">${esc(s.name)} <b>${count[s.id] || 0}</b></button>`;
+  const line = [...K.STATIONS, K.SHELF, K.NOWHERE].filter((s) => count[s.id]), max = Math.max(...line.map((s) => count[s.id]));
+  const station = (s) => `<button class="k-stage" type="button" data-kstation="${s.id}" aria-pressed="${sel === s}"><span>${esc(s.name)}</span><i style="width:${Math.max(4, count[s.id] / max * 100)}%"></i><b>${count[s.id]}</b></button>`;
   const chosen = [sel?.name, S.urgent && 'דחופים', S.late && 'תאריך ביצוע עבר', S.noOwner && 'בלי אחראי'].filter(Boolean).map((x) => ` · ${esc(x)}`).join('');
   return `<div class="k-kpis">${kpi('', all.length, 'תיקים פעילים')}${kpi('urgent', all.filter((c) => c.urgent).length, 'דחופים', true)}${kpi('late', all.filter((c) => K.isLate(c, t)).length, 'תאריך ביצוע עבר')}${kpi('noOwner', all.filter((c) => !K.hasOwner(c)).length, 'בלי אחראי')}</div>` +
-    errBox() + '<h2>תהליך המשכנתא <small>לחיצה על שלב מציגה מי נמצא בו</small></h2>' +
-    `<div class="k-line" role="group" aria-label="שלבי תהליך המשכנתא">${K.STATIONS.map(station).join('')}</div>` +
-    `<div class="k-row k-sides"><span>בצד:</span>${side(K.SHELF)}${count.none ? side(K.NOWHERE) : ''}</div>` +
+    errBox() + '<h2>איפה התיקים עומדים <small>לחיצה על שלב מציגה מי נמצא בו</small></h2>' +
+    `<div class="k-stages" role="group" aria-label="כמה תיקים בכל שלב">${line.map(station).join('')}</div>` +
     (sel ? `<p class="k-info"><b>${esc(sel.name)}:</b> ${esc(sel.what)}${sel.next ? `<br><b>עוברים הלאה כש:</b> ${esc(sel.next)}.` : ''}</p>` : '') +
     `<div class="k-filters"><input id="kq" type="search" placeholder="חיפוש לפי שם או הערה" value="${esc(S.q)}" aria-label="חיפוש">` +
     `<select id="kmgr" aria-label="מנהל תיק"><option>הכל</option>${mgrs.map((m) => `<option ${S.mgr === m ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select>` +
@@ -241,7 +254,7 @@ function clientDialog(c) {
   const f = (k, v) => (v ? `<dt>${k}</dt><dd>${esc(v)}</dd>` : '');
   const msg = S.data.messages.filter((m) => m.client === c.name).sort((x, y) => String(y.at).localeCompare(String(x.at)))[0];
   const facts = `${f('תאריך ביצוע משכנתא', c.mortgageExec)}${f('מתפעלת', c.op)}${f('סוג עסקה', c.deal)}${f('עדכון מסמכים מקלוד', c.claudeDocs)}${f('הוגשו לבנקים', c.submitted)}${f('איזה בנק נסגר', c.bankClosed)}${f('תוקף אישור', c.expiry)}${f('ביטוח', c.insurance)}${f('הערות לרוחמי', c.ruchami)}`;
-  return `<h3>${esc(c.name)}</h3><div class="k-row">${c.urgent ? '<span class="k-tag hot">דחוף</span>' : ''}<span class="k-tag st" id="kstg">${esc(stationTag(c))}</span></div>` + (opts.card?.html(c) || '') +
+  return `<h3>${esc(c.name)}</h3><div class="k-row">${c.urgent ? '<span class="k-tag hot">דחוף</span>' : ''}<span class="k-tag st" id="kstg">${esc(stationTag(c))}</span><span class="k-row k-end"><label for="kownTop">אחראי:</label>${ownerSelect(c, 'kownTop')}</span></div>` + (opts.card?.html(c) || '') +
     (facts ? K.section('facts', 'פרטים מהגיליון', esc([c.deal, c.op && `מתפעלת: ${c.op}`].filter(Boolean).join(' · ')), `<dl>${facts}</dl>`) : '') +
     meetingsBox(c) +
     (msg ? `<h2>הודעה מוכנה ללקוח <small>${esc(K.since(msg.at))}</small></h2><div class="k-card k-text">${esc(msg.text)}</div><button class="k-btn" type="button" data-kmsg="${esc(msg._row)}">העתק הודעה</button>` : '') +
@@ -265,6 +278,7 @@ export function render() {
   const a = document.activeElement, aid = a?.id, pos = a?.selectionStart;
   // לא מוחקים משהו באמצע כתיבה
   if (aid && root.contains(a) && (aid.startsWith('kans-') || aid.startsWith('kld-') || aid === 'ktk' || aid === 'ktkc' || aid === 'kmv')) return;
+  if (a?.dataset?.kown && root.contains(a)) return;
   root.innerHTML = head() + (S.tab === 'clients' ? viewClients() : S.tab === 'system' ? viewSystem() : viewWaiting());
   if (aid === 'kq' && $('kq')) { $('kq').focus(); try { $('kq').setSelectionRange(pos, pos); } catch {} }
 }
@@ -358,11 +372,13 @@ function lateSave(row) {
 
 function onClick(e) {
   const g = e.target.closest('[data-kgrp]'); if (g) { S.grp[g.dataset.kgrp] = !g.parentElement.open; return; }
+  if (e.target.closest('[data-kown]')) return;
   const t = e.target.closest('button,[data-krow]'); if (!t || !(root.contains(t) || dlg.contains(t))) return;
   const ds = t.dataset;
   if (dlg.contains(t) && ds.kc && byRow(S.openRow)) { opts.card.onClick(e, byRow(S.openRow)); return; }
   if (ds.kme) { S.viewAs = ds.kme; store.set('view', S.viewAs); render(); }
-  else if (ds.kstation !== undefined) { S.station = S.station === ds.kstation ? '' : ds.kstation; S.grp = {}; render(); root.querySelector(`[data-kstation="${ds.kstation}"]`)?.focus({ preventScroll: true }); }
+  else if (ds.kstation !== undefined) { S.station = S.station === ds.kstation ? '' : ds.kstation; S.grp = {}; render(); root.querySelector(`[data-kstation="${ds.kstation}"]`)?.focus({ preventScroll: true });
+    const f = root.querySelector('.k-filters'); if (S.station && f?.getBoundingClientRect().top > innerHeight * 0.55) f.scrollIntoView({ block: 'start' }); }
   else if (ds.kflag !== undefined) { S.grp = {}; if (ds.kflag) S[ds.kflag] = !S[ds.kflag]; else clearFilters(); render(); root.querySelector(`[data-kflag="${ds.kflag}"]`)?.focus({ preventScroll: true }); }
   else if (t.id === 'kmvGo') { const c = clients().find((x) => x.name === S.move); if (c) opts.card.move(c, () => { S.move = ''; render(); }); else toast('בחר קודם לקוח', true); }
   else if (t.id === 'kclr') { clearFilters(); render(); }
@@ -396,7 +412,7 @@ export function mountControl(el, o) {
     document.body.appendChild(dlg);
     dlg.addEventListener('close', () => { S.openRow = null; });
     dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); else onClick(e); });
-    dlg.addEventListener('change', (e) => { const c = byRow(S.openRow); if (c) opts.card?.onChange(e, c); });
+    dlg.addEventListener('change', (e) => { if (e.target.dataset?.kown) { saveOwner(e.target); return; } const c = byRow(S.openRow); if (c) opts.card?.onChange(e, c); });
     document.addEventListener('paste', (e) => {
       if (e.target.id !== 'ktk' || !e.clipboardData) return;
       for (const it of e.clipboardData.items || []) if (it.kind === 'file' && /^image\//.test(it.type)) { e.preventDefault(); readShot(it.getAsFile()); return; }
@@ -410,7 +426,7 @@ export function mountControl(el, o) {
     root.addEventListener('click', onClick);
     root.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.dataset?.krow && e.target.matches('.k-card, .k-li')) { e.preventDefault(); openClient(+e.target.dataset.krow); } });
     root.addEventListener('input', (e) => { if (e.target.id === 'kq') { S.q = e.target.value; S.grp = {}; render(); } else if (e.target.id === 'ktk') S.tk = e.target.value; else if (e.target.id === 'ktkc') S.tkc = e.target.value; });
-    root.addEventListener('change', (e) => { if (e.target.id === 'kmgr') { S.mgr = e.target.value; S.grp = {}; render(); } else if (e.target.id === 'kmv') S.move = e.target.value; else if (e.target.id === 'ktkf') { readShot(e.target.files?.[0]); e.target.value = ''; } });
+    root.addEventListener('change', (e) => { if (e.target.dataset?.kown) saveOwner(e.target); else if (e.target.id === 'kmgr') { S.mgr = e.target.value; S.grp = {}; render(); } else if (e.target.id === 'kmv') S.move = e.target.value; else if (e.target.id === 'ktkf') { readShot(e.target.files?.[0]); e.target.value = ''; } });
     root.addEventListener('toggle', (e) => { if (e.target.id === 'kmeetBox') S.meetOpen = e.target.open; }, true);
   }
 }

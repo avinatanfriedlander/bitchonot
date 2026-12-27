@@ -28,6 +28,13 @@ const utc = (s) => { const [y, m, d] = s.split('-').map(Number); return Date.UTC
 export function daysUntil(date, now = new Date()) {
   return date ? Math.round((utc(date) - Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())) / 864e5) : null;
 }
+// תזכורת על החוזה: חודש וחצי לפני (חודש אחורה ועוד 15 יום). כבר עבר – ריק.
+export function remindDate(contract, now = new Date()) {
+  if (!/^20\d\d-\d\d-\d\d$/.test(contract || '')) return '';
+  const [y, m, d] = contract.split('-').map(Number), last = new Date(Date.UTC(y, m - 1, 0)).getUTCDate();
+  const iso = new Date(Date.UTC(y, m - 2, Math.min(d, last) - 15)).toISOString().slice(0, 10);
+  return daysUntil(iso, now) < 0 ? '' : iso;
+}
 export const startsSoon = (file, now) => { const n = daysUntil(file?.start_date, now); return n !== null && n >= 0 && n <= 31; };
 
 // מסמכים שמתיישנים, ולכן מבקשים אותם מחדש ב"חידוש ניירת"

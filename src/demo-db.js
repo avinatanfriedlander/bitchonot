@@ -127,36 +127,31 @@ const intake = [], intakeDocs = [];
 const stamp = (d) => Object.assign(d, { received_on: d.status === 'missing' ? null : d.received_on || dayOff(0), done_by: d.status === 'ok' ? me.display_name : null, done_at: d.status === 'ok' ? new Date().toISOString() : null });
 function seedIntake(c, docs, statuses = [], opened = 0) {
   const id = uid();
-  intake.push({ id, notes: null, manager: null, deal_type: null, archived: false, board_client_id: null, opened_on: dayOff(-opened), created_at: new Date().toISOString(), ...c });
+  intake.push({ id, notes: null, manager: null, source: null, deal_type: null, archived: false, board_client_id: null, opened_on: dayOff(-opened), created_at: new Date().toISOString(), ...c });
   docs.forEach((d, i) => intakeDocs.push(stamp({ id: uid(), client_id: id, position: i + 1, status: statuses[i % (statuses.length || 1)] || 'missing', note: null, ask: null, manual: false, removed: false, received_on: statuses.length ? dayOff(-opened) : null, ...d })));
   return id;
 }
 const couple = [{ name: 'דוד', role: 'לווה', work: ['שכיר'] }, { name: 'שרה', role: 'לווה', work: ['עצמאי'] }, { name: 'משה', role: 'ערב', work: ['אברך', 'קצבה'] }];
-seedIntake({ name: 'משפחת מזרחי', manager: 'פניאל', deal_type: 'יד שנייה', people: couple, notes: 'ממתינים לחוזה' }, buildDocs(couple, { privateClient: true }), ['ok', 'ok', 'missing', 'bad', 'ok', 'check'], 7);
+seedIntake({ name: 'משפחת מזרחי', source: 'פניאל', deal_type: 'יד שנייה', people: couple, notes: 'ממתינים לחוזה' }, buildDocs(couple, { privateClient: true }), ['ok', 'ok', 'missing', 'bad', 'ok', 'check'], 7);
 seedIntake({ name: 'משפחת אוחיון', deal_type: 'מחזור', people: couple.slice(0, 1) }, buildDocs(couple.slice(0, 1), { property: 'מחזור' }), ['ok'], 2);
 seedIntake({ name: 'משפחת ביטון', people: couple.slice(0, 2) }, buildDocs(couple.slice(0, 2), { joint: true }));
-Object.assign(intakeDocs.find((d) => d.status === 'bad'), { note: 'הגיע חודש אחד בלבד', ask: 'עובר ושב של שלושה חודשים מלאים' });
-export async function createIntake({ docs, ...c }) { return seedIntake({ ...c, manager: c.manager || null, deal_type: c.deal_type || null, notes: c.notes || null }, docs); }
+Object.assign(intakeDocs.find((d) => d.status === 'bad'), { note: 'הגיע חודש אחד בלבד', client_update: '27.12 כתב שהדפים החסרים יישלחו בשבוע הבא', ask: 'עובר ושב של שלושה חודשים מלאים' });
+export async function createIntake({ docs, ...c }) { return seedIntake({ ...c, source: c.source || null, manager: c.manager || null, deal_type: c.deal_type || null, notes: c.notes || null }, docs); }
 export async function updateIntake(id, p) { return patch(intake, 'intake_clients', id, p); }
 export async function deleteIntake(id) { intake.splice(intake.findIndex((c) => c.id === id), 1); for (let i = intakeDocs.length; i--;) if (intakeDocs[i].client_id === id) intakeDocs.splice(i, 1); emit('intake_clients', 'DELETE', { id }); }
 export async function updateIntakeDoc(id, p) { const d = intakeDocs.find((x) => x.id === id); Object.assign(d, p); return patch(intakeDocs, 'intake_docs', id, stamp(d)); }
 export async function addIntakeDocs(rows) { return rows.map((r) => { const d = stamp({ id: uid(), status: 'missing', note: null, ask: null, removed: false, received_on: null, ...r }); intakeDocs.push(d); return { ...d }; }); }
 export async function deleteIntakeDoc(id) { intakeDocs.splice(intakeDocs.findIndex((d) => d.id === id), 1); emit('intake_docs', 'DELETE', { id }); }
-export async function intakeToBoard(id, deal_type, bank) {
-  const c = intake.find((x) => x.id === id);
-  if (!c.board_client_id) Object.assign(c, { board_client_id: await createClient({ name: c.name, deal_type, bank }), archived: true });
-  return c.board_client_id;
-}
 // ===== הכרטיס של התיק לדוגמה =====
 const caseFiles = [], caseBanks = [];
 export async function saveCase(row) {
   let f = caseFiles.find((x) => x.sheet_name === row.sheet_name);
-  if (!f) { f = { id: uid(), contract_date: null, start_date: null, remind_before: true, remind_on: null, intake_client_id: null, board_client_id: null }; caseFiles.push(f); }
+  if (!f) { f = { id: uid(), contract_date: null, start_date: null, remind_on: null, intake_client_id: null, board_client_id: null }; caseFiles.push(f); }
   Object.assign(f, row);
   if ('start_date' in row) {
     reminders.filter((r) => r.case_id === f.id).forEach((r) => { r.status = 'cancelled'; });
     const rem = (date, months, recipient, kind) => { const d = new Date(date + 'T07:00:00Z'); d.setUTCMonth(d.getUTCMonth() + months); if (d > new Date()) reminders.push({ id: uid(), item_id: null, client_id: null, case_id: f.id, recipient, kind, send_at: d.toISOString(), text: 'תזכורת', status: 'pending' }); };
-    if (f.contract_date && f.remind_before) rem(f.contract_date, -2, 'avinatan', 'contract-before');
+
     if (f.remind_on) rem(f.remind_on, 0, 'avinatan', 'contract-chosen');
     if (f.start_date) for (const r of ['avinatan', 'rafael']) rem(f.start_date, -1, r, 'start-month');
   }

@@ -81,13 +81,12 @@ export async function saveTemplates(deal_type, bank, rows) {
 }
 
 // איסוף מסמכים (PRD R39–R44)
-export const createIntake = async (c) => must(await sb.rpc('create_intake', { p_name: c.name, p_manager: c.manager || '', p_deal_type: c.deal_type || '', p_notes: c.notes || '', p_people: c.people, p_docs: c.docs }));
+export const createIntake = async (c) => must(await sb.rpc('create_intake', { p_name: c.name, p_manager: c.manager || '', p_deal_type: c.deal_type || '', p_notes: c.notes || '', p_people: c.people, p_docs: c.docs, p_source: c.source || '' }));
 export const updateIntake = (id, patch) => one(sb.from('intake_clients').update(patch).eq('id', id));
 export const deleteIntake = async (id) => { if (!must(await sb.from('intake_clients').delete().eq('id', id).select('id')).length) throw new Error('not-allowed'); };
 export const updateIntakeDoc = (id, patch) => one(sb.from('intake_docs').update(patch).eq('id', id));
 export const addIntakeDocs = async (rows) => must(await sb.from('intake_docs').insert(rows).select());
 export const deleteIntakeDoc = async (id) => { must(await sb.from('intake_docs').delete().eq('id', id)); };
-export const intakeToBoard = async (id, deal, bank) => must(await sb.rpc('intake_to_board', { p_id: id, p_deal_type: deal, p_bank: bank }));
 
 // הכרטיס של התיק (PRD R50–R56). השורה נפתחת בפעם הראשונה ששומרים משהו, לפי השם בגיליון.
 export const saveCase = (row) => one(sb.from('case_files').upsert(row, { onConflict: 'sheet_name' }));

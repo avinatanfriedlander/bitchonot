@@ -70,16 +70,23 @@ function reminders(c) {
   const list = o.S.reminders.filter((r) => r.case_id === f.id && r.status === 'pending').sort((a, b) => a.send_at.localeCompare(b.send_at));
   const by = new Map();
   for (const r of list) { const k = dayOf(r.send_at); by.set(k, [...(by.get(k) || []), r.recipient === 'avinatan' ? 'אבינתן' : 'רפאל']); }
-  const passed = f.remind_before && C.daysUntil(f.contract_date) > 0 && !list.some((r) => r.kind === 'contract-before')
-    ? '<br>נשארו פחות מחודשיים לחוזה, ולכן אין תזכורת אוטומטית. אפשר לבחור תאריך לתזכורת.' : '';
-  return (by.size ? `תזכורות שנקבעו בוואטסאפ: ${[...by].map(([d, who]) => `${d} (${[...new Set(who)].join(' ו')})`).join(', ')}` : 'אין כרגע תזכורות שנקבעו.') + passed;
+  return by.size ? `תזכורות שנקבעו בוואטסאפ: ${[...by].map(([d, who]) => `${d} (${[...new Set(who)].join(' ו')})`).join(', ')}` : 'אין כרגע תזכורות שנקבעו.';
 }
+let auto = ''; // התאריך שהמערכת מילאה. תאריך שנבחר ביד לא נדרס.
+function fillRemind() {
+  const on = $('kcOn'), v = $('kcContract').value; if (v && !/^20\d\d-/.test(v)) return; // באמצע הקלדת השנה
+  const mine = on.value && on.value !== auto;
+  auto = C.remindDate(v);
+  if (!mine) on.value = auto;
+  $('kcOnHint').textContent = !mine && v && !auto && C.daysUntil(v) > 0 ? 'חודש וחצי לפני החוזה כבר עבר. אפשר לבחור תאריך אחר.' : HINT;
+}
+const HINT = 'מתמלא לבד חודש וחצי לפני החוזה. אפשר לשנות, או למחוק כדי שלא תישלח תזכורת.';
 function dates(c) {
-  const f = fileOf(c) || {};
+  const f = fileOf(c) || {}; auto = C.remindDate(f.contract_date);
   return `<div class="k-form">
       <label for="kcContract">תאריך חוזה</label><input id="kcContract" type="date" value="${esc(f.contract_date)}">
-      <span></span><div class="k-checks"><label><input type="checkbox" id="kcBefore" ${f.remind_before === false ? '' : 'checked'}>להזכיר לאבינתן חודשיים לפני החוזה</label></div>
-      <label for="kcOn">תזכורת לאבינתן בתאריך</label><input id="kcOn" type="date" value="${esc(f.remind_on)}">
+      <label for="kcOn">תזכורת לאבינתן</label><input id="kcOn" type="date" value="${esc(f.remind_on)}">
+      <span></span><span class="k-sub" id="kcOnHint" aria-live="polite">${HINT}</span>
       <label for="kcStart">תחילת ההליך</label><input id="kcStart" type="date" value="${esc(f.start_date)}">
       <span></span><span class="k-sub">חודש לפני נשלחת תזכורת לאבינתן ולרפאל, לוודא שהכול קיים.</span>
     </div><div class="k-row">${btn('dates', 'שמור תאריכים', 'pur')}</div><p class="k-note" id="kcRem">${reminders(c)}</p>`;
@@ -176,7 +183,7 @@ function askDialog(c) {
     const current = intake ? docsOf(intake) : [];
     const { add, reopen } = C.requestedDocs({ kinds, property, other, people: intake?.people || [], current });
     if (!intake) {
-      const id = await o.db.createIntake({ name: c.name.slice(0, 120), manager: K.hasOwner(c) ? c.mgr.slice(0, 40) : '', deal_type: String(c.deal).slice(0, 80), notes: '', people: [], docs: add.map(({ person, title }) => ({ person, title })) });
+      const id = await o.db.createIntake({ name: c.name.slice(0, 120), source: c.mgr === 'פניאל' ? 'פניאל' : '', manager: K.hasOwner(c) && c.mgr !== 'פניאל' ? c.mgr.slice(0, 40) : '', deal_type: String(c.deal).slice(0, 80), notes: '', people: [], docs: add.map(({ person, title }) => ({ person, title })) });
       await o.reload(); intake = { id };
     } else {
       const start = Math.max(0, ...current.map((d) => d.position)) + 1, now = new Date();
@@ -248,7 +255,7 @@ export function onClick(e, c) {
       if (badDate('kcContract') || badDate('kcOn') || badDate('kcStart')) { o.toast('אחד התאריכים לא תקין', true); break; }
       if ($('kcOn').value && $('kcOn').value !== fileOf(c)?.remind_on && C.daysUntil($('kcOn').value) < 0) { o.toast('תאריך התזכורת כבר עבר. בחר תאריך אחר', true); break; }
       act(c, b, async () => {
-        await saveFile(c, { contract_date: $('kcContract').value || null, start_date: $('kcStart').value || null, remind_before: $('kcBefore').checked, remind_on: $('kcOn').value || null });
+        await saveFile(c, { contract_date: $('kcContract').value || null, start_date: $('kcStart').value || null, remind_on: $('kcOn').value || null });
         await o.reload(); b.disabled = false;
       }, 'התאריכים נשמרו'); break;
     case 'ask': askDialog(c); break;
@@ -265,6 +272,7 @@ export function onClick(e, c) {
   return true;
 }
 export function onChange(e, c) {
+  if (e.target.id === 'kcContract') { fillRemind(); return; }
   const col = e.target.dataset?.kclink; if (!col || !e.target.value) return;
   const v = e.target.value; e.target.blur();
   act(c, null, () => saveFile(c, { [col]: v }), 'התיק חובר');

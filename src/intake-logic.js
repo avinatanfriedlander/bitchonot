@@ -5,6 +5,7 @@ export const WORK = ['שכיר', 'עצמאי', 'בעל שליטה', 'אברך', 
 export const ROLES = ['לווה', 'ערב'];
 export const STATUS = { missing: 'חסר', check: 'צריך לבדוק', bad: 'הגיע ולא תקין', ok: 'תקין' };
 export const SHORT = { ...STATUS, bad: 'לא תקין', check: 'לבדוק' };
+export const SOURCES = { 'פניאל': 'הגיע מפניאל', 'פרטי': 'לקוח פרטי', 'רפאל': 'לקוח של רפאל' };
 export const STUCK_DAYS = 5;
 
 // שנת המס האחרונה שיש עליה טופס 106: עד מרץ עוד לא יצא הטופס של השנה שנגמרה

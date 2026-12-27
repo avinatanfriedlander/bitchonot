@@ -22,15 +22,14 @@ export function show(view) {
 export function render() {
   if (!el('iStats')) return;
   const active = S().intake_clients.filter((c) => !c.archived);
-  const is = { ready: (c) => N.progress(docsOf(c.id)).complete, stuck: (c) => N.isStuck(c, docsOf(c.id)) };
+  const is = { ready: (c) => N.progress(docsOf(c.id)).complete };
   const stat = (k, n, label, title) => `<button class="stat" data-i="filter" data-id="${k}" aria-pressed="${!V.archive && (V.filter || '') === k}" title="${title}"><b>${n}</b><span>${label}</span></button>`;
   el('iStats').innerHTML = stat('', active.length, 'באיסוף מסמכים', 'הצגת כל הלקוחות')
-    + stat('ready', active.filter(is.ready).length, 'מוכנים למכתב מסכם', 'הצגת מי שכל המסמכים שלו תקינים')
-    + stat('stuck', active.filter(is.stuck).length, 'לקוחות תקועים', `הצגת מי שלא הגיע ממנו מסמך חדש ${N.STUCK_DAYS} ימים או יותר`);
+    + stat('ready', active.filter(is.ready).length, 'מוכנים למכתב מסכם', 'הצגת מי שכל המסמכים שלו תקינים');
   const archived = S().intake_clients.length - active.length;
   el('iBanners').innerHTML = [
     V.archive ? '<div class="banner">מציג לקוחות שסיימו איסוף<button class="btn" data-i="archive-view">חזרה לאיסוף</button></div>' : '',
-    V.filter ? `<div class="banner">${V.filter === 'stuck' ? `מציג רק לקוחות שלא הגיע מהם מסמך חדש ${N.STUCK_DAYS} ימים או יותר` : 'מציג רק לקוחות שמוכנים למכתב מסכם'}<button class="btn" data-i="filter" data-id="">הצג את כולם</button></div>` : '',
+    V.filter ? `<div class="banner">מציג רק לקוחות שמוכנים למכתב מסכם<button class="btn" data-i="filter" data-id="">הצג את כולם</button></div>` : '',
     S().live === 'down' ? '<div class="banner warn">העדכון בלייב נותק. מנסה להתחבר מחדש…</div>' : '',
     o.demo ? '<div class="banner warn">מצב הדגמה במחשב המקומי – הנתונים לדוגמה ולא נשמרים</div>' : '',
   ].join('');
@@ -38,7 +37,7 @@ export function render() {
   const list = N.sortIntake(S().intake_clients.filter((c) => !!c.archived === V.archive && (!V.filter || is[V.filter](c)) && (!q || c.name.includes(q) || people(c).some((p) => p.name.includes(q)))), docsOf);
   if (V.sel && !client(V.sel)) V.sel = null;
   if (!V.sel && list.length && !o.narrow()) V.sel = list[0].id;
-  el('iCards').innerHTML = (list.length ? list.map(card).join('') : `<div class="empty"><p>${q ? `לא נמצא לקוח בשם "${esc(q)}".` : V.filter === 'stuck' ? 'אין כרגע לקוחות תקועים.' : V.filter === 'ready' ? 'עוד אין לקוחות שמוכנים למכתב מסכם.' : V.archive ? 'עוד אין לקוחות שסיימו איסוף.' : 'אין כרגע לקוחות באיסוף מסמכים.'}</p></div>`)
+  el('iCards').innerHTML = (list.length ? list.map(card).join('') : `<div class="empty"><p>${q ? `לא נמצא לקוח בשם "${esc(q)}".` : V.filter === 'ready' ? 'עוד אין לקוחות שמוכנים למכתב מסכם.' : V.archive ? 'עוד אין לקוחות שסיימו איסוף.' : 'אין כרגע לקוחות באיסוף מסמכים.'}</p></div>`)
     + (!V.archive && archived ? `<button class="link quiet i-arch" data-i="archive-view">סיימו איסוף (${archived})</button>` : '');
   const c = client(V.sel), d = el('iDetail');
   const typed = el('i-new')?.value, focused = document.activeElement?.id === 'i-new';
@@ -49,7 +48,8 @@ export function render() {
   document.body.classList.toggle('detail-open', !!c && o.narrow() && V.open);
 }
 
-const meta = (c) => [c.deal_type, c.manager ? `אצל ${c.manager}` : ''].filter(Boolean).map(esc).join(' · ');
+const sourceSelect = (v) => `<label class="field"><span>איך הלקוח הגיע</span><select name="source"><option value="">לא נבחר</option>${Object.entries(N.SOURCES).map(([k, t]) => `<option value="${k}"${k === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>`;
+const meta = (c) => [c.deal_type, N.SOURCES[c.source], c.manager ? `מנהל התיק: ${c.manager}` : ''].filter(Boolean).map(esc).join(' · ');
 const counts = (p) => [['bad', 'לא תקין'], ['check', 'לבדוק'], ['missing', 'חסר']].filter(([k]) => p[k])
   .map(([k, t]) => `<span class="tag i-${k}">${p[k]} ${t}</span>`).join('');
 
@@ -58,7 +58,7 @@ function card(c) {
   return `<button class="card${c.id === V.sel ? ' sel' : ''}" data-i="select" data-id="${c.id}" aria-pressed="${c.id === V.sel}">
     <h3>${esc(c.name)}</h3><div class="meta">${meta(c) || '&nbsp;'}</div>
     <div class="prog"><div class="bar" aria-hidden="true"><i style="width:${p.percent ?? 0}%"></i></div><span class="pct">${p.percent === null ? '—' : `${p.percent}%`}</span></div>
-    <div class="itags">${p.complete ? '<span class="tag done">מוכן למכתב מסכם</span>' : counts(p)}${!c.archived && N.isStuck(c, docs) ? `<span class="tag i-stuck">${N.daysQuiet(c, docs)} ימים בלי מסמך חדש</span>` : ''}</div>
+    <div class="itags">${p.complete ? '<span class="tag done">מוכן למכתב מסכם</span>' : counts(p)}</div>
   </button>`;
 }
 
@@ -72,7 +72,7 @@ function detail(c) {
     ${p.missing || p.bad ? `<button class="link" data-i="message">${o.I.send}הודעת השלמות ללקוח</button>` : ''}
     <button class="link" data-i="add-menu" aria-haspopup="true">${o.I.plus}הוספה לרשימה</button>
     <button class="link quiet" data-i="edit">ערוך פרטים</button>
-    ${c.board_client_id ? '<button class="link" data-i="open-board">פתח בבטחונות</button>' : '<button class="link quiet" data-i="to-board">העבר לבטחונות</button>'}
+    ${c.board_client_id ? '<button class="link" data-i="open-board">פתח בבטחונות</button>' : ''}
     <button class="link quiet" data-i="${c.archived ? 'unarchive' : 'archive'}">${c.archived ? 'החזר לאיסוף' : 'סיימנו לאסוף'}</button>
     ${o.isAdmin() ? '<button class="link danger" data-i="delete">מחק לקוח</button>' : ''}
   </div>
@@ -97,7 +97,7 @@ function row(d) {
   const sub = [d.received_on ? `הגיע ${day(d.received_on)}` : '', d.note ? esc(d.note) : ''].filter(Boolean).join(' · ');
   return `<li class="item${ok ? ' done' : ''}">
     <button class="check" role="checkbox" aria-checked="${ok}" aria-label="${esc(d.title)}${d.person ? ` – ${esc(d.person)}` : ''}" data-i="toggle" data-id="${d.id}">${o.I.check}</button>
-    <div class="ibody"><div class="ititle">${esc(d.title)}</div>${sub ? `<div class="isub">${sub}</div>` : ''}</div>
+    <div class="ibody"><div class="ititle">${esc(d.title)}</div>${sub ? `<div class="isub">${sub}</div>` : ''}${!ok && d.client_update ? `<div class="i-upd"><b>עדכון:</b> ${esc(d.client_update)}</div>` : ''}</div>
     <div class="iside">${ok ? '' : `<button class="tag i-${d.status}" data-i="status" data-id="${d.id}" aria-label="מצב: ${N.STATUS[d.status]}. לשינוי">${N.SHORT[d.status]}</button>`}
       <button class="more" data-i="menu" data-id="${d.id}" aria-label="עוד פעולות: ${esc(d.title)}">${o.I.more}</button></div>
   </li>`;
@@ -118,19 +118,20 @@ async function toggle(id) {
 function statusDialog(d) {
   o.dialog(`<h2>מצב המסמך</h2><p class="hint">${esc(d.title)}${d.person ? ` – ${esc(d.person)}` : ''}</p>
     <div class="field">${o.chipGroup('st', Object.values(N.STATUS), N.STATUS[d.status])}</div>
+    <label class="field"><span>עדכון מהלקוח</span><textarea name="upd" maxlength="300" placeholder="למשל: 27.12 כתב שהרישיון יישלח בשבוע הבא">${esc(d.client_update)}</textarea></label>
     <label class="field"><span>הערה פנימית</span><textarea name="note" maxlength="500" placeholder="למשל: הגיע חודש אחד בלבד">${esc(d.note)}</textarea></label>
     <label class="field"><span>מה לבקש מהלקוח (לא חובה)</span><input name="ask" maxlength="200" value="${esc(d.ask)}" placeholder="למשל: עובר ושב של שלושה חודשים מלאים"></label>
-    <p class="hint">ההערה לא נכנסת להודעה ללקוח. מה שכתוב ב"מה לבקש" נכנס במקום שם המסמך.</p>
+    <p class="hint">העדכון וההערה לא נכנסים להודעה ללקוח. מה שכתוב ב"מה לבקש" נכנס במקום שם המסמך.</p>
     <p class="err" role="alert"></p><div class="row"><button class="btn primary" type="submit">שמירה</button><button class="btn" data-close>ביטול</button></div>`,
   async (f) => {
     const status = Object.keys(N.STATUS).find((k) => N.STATUS[k] === f.querySelector('[name=st]:checked')?.value) || d.status;
-    await setDoc(d.id, { status, note: f.note.value.trim() || null, ask: f.ask.value.trim() || null }); render();
+    await setDoc(d.id, { status, note: f.note.value.trim() || null, ask: f.ask.value.trim() || null, client_update: f.upd.value.trim() || null }); render();
   });
 }
 
 function docMenu(btn, d) {
   o.popMenu(btn, [
-    { label: 'מצב, הערה ומה לבקש', run: () => statusDialog(d) },
+    { label: 'מצב, עדכון והערה', run: () => statusDialog(d) },
     { label: 'הורד מהרשימה (לא נדרש)', run: () => save(() => setDoc(d.id, { removed: true }), 'המסמך הורד מהרשימה') },
     ...(d.manual ? [{ label: 'מחק', icon: o.I.trash, run: () => save(async () => { await o.db.deleteIntakeDoc(d.id); S().intake_docs = S().intake_docs.filter((x) => x.id !== d.id); }) }] : []),
   ]);
@@ -211,6 +212,7 @@ export function newClient() {
       <label><input type="checkbox" name="priv"><span>הסכם ומקדמה</span></label></div></div>
     <div class="field"><span>מסמכי נכס (רק אם יש כבר חוזה)</span>${o.chipGroup('prop', ['עוד לא', ...Object.keys(N.PROPERTY)], 'עוד לא')}</div>
     <label class="field"><span>סוג עסקה (לא חובה)</span><input name="deal" maxlength="80" placeholder="למשל: יד שנייה"></label>
+    ${sourceSelect()}
     <label class="field"><span>מנהל התיק (לא חובה)</span><input name="manager" maxlength="40"></label>
     <label class="field"><span>הערות (לא חובה)</span><textarea name="notes" maxlength="2000"></textarea></label>
     <p class="err" role="alert"></p><div class="row"><button class="btn primary" type="submit">פתיחת רשימה</button><button class="btn" data-close>ביטול</button></div>`,
@@ -219,7 +221,7 @@ export function newClient() {
     const list = readPeople(f); if (!list.length) return 'צריך לפחות אדם אחד בתיק.';
     const bad = badPeople(list); if (bad) return bad;
     const docs = N.buildDocs(list, { joint: f.joint.checked, mortgage: f.mortgage.checked, privateClient: f.priv.checked, property: f.querySelector('[name=prop]:checked')?.value });
-    const id = await o.db.createIntake({ name, manager: f.manager.value, deal_type: f.deal.value, notes: f.notes.value, people: list, docs });
+    const id = await o.db.createIntake({ name, source: f.source.value, manager: f.manager.value, deal_type: f.deal.value, notes: f.notes.value, people: list, docs });
     await o.reload();
     Object.assign(V, { sel: id, archive: false, open: true, add: false, filter: null }); render();
     o.toast(`נפתחה רשימה עם ${docs.length} מסמכים`);
@@ -234,25 +236,13 @@ function editDialog(c) {
   o.dialog(`<h2>עריכת פרטים</h2>
     <label class="field"><span>שם הלקוח</span><input name="name" maxlength="120" value="${esc(c.name)}" required></label>
     <label class="field"><span>סוג עסקה</span><input name="deal" maxlength="80" value="${esc(c.deal_type)}"></label>
+    ${sourceSelect(c.source)}
     <label class="field"><span>מנהל התיק</span><input name="manager" maxlength="40" value="${esc(c.manager)}"></label>
     <label class="field"><span>הערות</span><textarea name="notes" maxlength="2000">${esc(c.notes)}</textarea></label>
     <p class="err" role="alert"></p><div class="row"><button class="btn primary" type="submit">שמירה</button><button class="btn" data-close>ביטול</button></div>`,
   async (f) => {
     const name = f.name.value.trim(); if (!name) return 'צריך לכתוב שם לקוח.';
-    await setClient(c.id, { name, deal_type: f.deal.value.trim() || null, manager: f.manager.value.trim() || null, notes: f.notes.value.trim() || null }); render(); o.toast('הפרטים נשמרו');
-  });
-}
-
-function boardDialog(c) {
-  const deal = o.DEAL_TYPES.find((t) => t === c.deal_type);
-  const left = N.progress(docsOf(c.id)); const open = left.total - left.done;
-  o.dialog(`<h2>העברה לבטחונות</h2><p class="hint">${esc(c.name)} ייפתח בלשונית "בטחונות" עם הרשימה של הבנק, וירד מאיסוף המסמכים.${open ? ` שים לב: ${open} מסמכים עוד לא מסומנים כתקינים.` : ''}</p>
-    <div class="field"><span>סוג עסקה</span>${o.chipGroup('deal_type', o.DEAL_TYPES, deal)}</div><div class="field"><span>בנק</span>${o.chipGroup('bank', o.BANKS)}</div>
-    <p class="err" role="alert"></p><div class="row"><button class="btn primary" type="submit">העברה</button><button class="btn" data-close>ביטול</button></div>`,
-  async (f) => {
-    const t = f.querySelector('[name=deal_type]:checked')?.value, b = f.querySelector('[name=bank]:checked')?.value;
-    if (!t || !b) return 'צריך לבחור סוג עסקה ובנק.';
-    const id = await o.db.intakeToBoard(c.id, t, b); await o.reload(); V.sel = null; V.open = false; o.openBoard(id); o.toast('הלקוח נפתח בבטחונות');
+    await setClient(c.id, { name, source: f.source.value || null, deal_type: f.deal.value.trim() || null, manager: f.manager.value.trim() || null, notes: f.notes.value.trim() || null }); render(); o.toast('הפרטים נשמרו');
   });
 }
 
@@ -285,7 +275,6 @@ function onClick(e) {
     case 'add-menu': return addMenu(b, c);
     case 'move': return o.moveStage(c, () => { V.sel = null; V.open = false; render(); });
     case 'edit': return editDialog(c);
-    case 'to-board': return boardDialog(c);
     case 'open-board': return o.openBoard(c.board_client_id);
     case 'archive': return save(async () => { await setClient(c.id, { archived: true }); V.sel = null; V.open = false; }, 'הלקוח עבר ל"סיימו איסוף"');
     case 'unarchive': return save(async () => { await setClient(c.id, { archived: false }); V.archive = false; }, 'הלקוח חזר לאיסוף');
