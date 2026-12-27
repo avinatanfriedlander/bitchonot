@@ -117,8 +117,7 @@ function renderNewPassword(error = '') {
 function renderLogin(mode = 'in', error = '') {
   app.innerHTML = `
   <main class="login"><form class="box" id="login" novalidate>
-    <img src="assets/logo.png" alt="פרידלנדר">
-    <h1>משכנתאות</h1>
+    <div class="brand"><img src="assets/logo-mark.png" alt="פרידלנדר"><h1>משכנתאות</h1></div>
     <div class="tabs" role="tablist">
       <button type="button" role="tab" aria-selected="${mode === 'in'}" data-mode="in">כניסה</button>
       <button type="button" role="tab" aria-selected="${mode === 'up'}" data-mode="up">הרשמה בפעם הראשונה</button>
@@ -165,7 +164,7 @@ function renderNoAccess(email) {
 function renderShell() {
   app.innerHTML = `
   <header class="top">
-    <div class="brand"><img src="assets/logo-mark.png" alt="פרידלנדר"><span class="sep" aria-hidden="true"></span><h1>משכנתאות</h1></div>
+    <div class="brand"><img src="assets/logo-mark.png" alt="פרידלנדר"><h1>משכנתאות</h1></div>
     <label class="search"><span class="sr">חיפוש לקוח</span>${I.search}<input id="q" data-key="q" type="search" placeholder="חיפוש לקוח" value="${esc(S.q)}"></label>
     <div class="top-actions">
       <button class="btn primary" data-act="new-client">${I.plus}<span class="lbl-long">לקוח חדש</span><span class="lbl-short">חדש</span></button>
