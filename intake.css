@@ -23,7 +23,6 @@ button.tag[class*="i-"] { min-height: 44px; padding: 3px 12px; }
 /* השם החדש ארוך יותר, ויש חמש לשוניות: במחשב הלשוניות בשורה משלהן */
 @media (min-width: 900px) {
   .top { flex-wrap: wrap; row-gap: 8px; }
-  .brand h1 { font-size: 28px; white-space: nowrap; }
   .navtabs { margin-bottom: -12px; }
   .navtabs button { flex: 0 0 auto; }
   .detail { top: 142px; max-height: calc(100vh - 160px); }
@@ -35,3 +34,12 @@ button.stat + button.stat { border-inline-start: 1px solid var(--line); }
 button.stat:hover { background: var(--soft); }
 button.stat[aria-pressed="true"] { box-shadow: inset 0 -3px 0 var(--orange); }
 button.stat:focus-visible { outline-offset: -3px; }
+/* "משכנתאות" כחלק מהלוגו. נמדד מהקובץ: גובה האותיות בלוגו 40.5% מגובה התמונה והן נגמרות 1.9% מעל התחתית; בגופן Rubik אות = 0.57 מהגודל. */
+.brand { --h: 40px; align-items: flex-end; gap: calc(var(--h) * .24); }
+.brand img { height: var(--h); }
+.brand h1 { font-size: calc(var(--h) * .71); line-height: 1; margin: 0 0 calc(var(--h) * -.093); font-weight: 800; white-space: nowrap;
+  color: transparent; background: linear-gradient(#642D90 27%, #2D3683 84%); -webkit-background-clip: text; background-clip: text; }
+.login .brand { --h: min(50px, 9.6vw); justify-content: center; margin: 0 auto 8px; }
+.login .brand img { width: auto; max-width: none; margin: 0; }
+@media (max-width: 899px) { .top .brand { --h: 26px; } }
+@media (min-width: 900px) { .top .brand { --h: 48px; } }
