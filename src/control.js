@@ -80,29 +80,30 @@ function clientCard(c, why, canHide) {
   const late = K.isLate(c, today());
   return `<div class="k-card k-pick" data-krow="${c.row}" tabindex="0" role="button">` +
     `<div class="k-row"><span class="k-name">${esc(c.name)}</span>${c.urgent ? '<span class="k-tag hot">דחוף</span>' : ''}${late ? '<span class="k-tag late">תאריך ביצוע עבר</span>' : ''}${opts.card?.tag(c) || ''}` +
-    `<span class="k-tag st">${esc(stationTag(c))}</span>${K.isContractorLoan(c) ? '<span class="k-tag">הלוואת קבלן</span>' : ''}${K.hasOwner(c) ? `<span class="k-tag">${esc(c.mgr)}</span>` : '<span class="k-tag warn">בלי אחראי</span>'}${c.claude && !c.claude.includes('איסוף מסמכים') ? `<span class="k-tag">${esc(c.claude)}</span>` : ''}` +
+    `<span class="k-tag st">${esc(stationTag(c))}</span>${K.isContractorLoan(c) ? '<span class="k-tag">הלוואת קבלן</span>' : ''}${K.hasOwner(c) ? `<span class="k-tag ${K.ownerClass(c.mgr)}">${esc(c.mgr)}</span>` : '<span class="k-tag warn">בלי אחראי</span>'}${c.claude && !c.claude.includes('איסוף מסמכים') ? `<span class="k-tag">${esc(c.claude)}</span>` : ''}` +
     (canHide ? `<button class="k-hide" type="button" data-khide="${c.row}" aria-label="להוריד את ${esc(c.name)} מהרשימה">להוריד מהרשימה</button>` : '') + '</div>' +
     (why ? `<p class="k-note">${esc(why)}</p>` : c.notes ? `<p class="k-note">${esc(String(c.notes).slice(0, 220))}</p>` : '') + '</div>';
 }
 // בחירת אחראי במקום, נשמרת מיד בגיליון. "ממתינים" ו"משימות כלליות" נשארים כמו שהם בגיליון.
+const ownCls = (c) => `k-own ${K.hasOwner(c) ? K.ownerClass(c.mgr) : 'none'}`.trim();
 function ownerSelect(c, id = '') {
   const cur = String(c.mgrRaw).trim(), all = [...new Set(['', ...(S.data?.lists?.G || distinct('G')), cur].map((x) => String(x || '').trim()))];
-  return `<select class="k-own${K.hasOwner(c) ? '' : ' none'}"${id ? ` id="${id}"` : ''} data-kown="${c.row}" aria-label="אחראי על ${esc(c.name)}">${all.map((v) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${v ? esc(K.cleanMgr(v) || v) : 'בלי אחראי'}</option>`).join('')}</select>`;
+  return `<select class="${ownCls(c)}" title="לחיצה לשינוי האחראי"${id ? ` id="${id}"` : ''} data-kown="${c.row}" aria-label="אחראי על ${esc(c.name)}">${all.map((v) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${v ? esc(K.cleanMgr(v) || v) : 'בלי אחראי'}</option>`).join('')}</select>`;
 }
 function saveOwner(el) {
   const c = byRow(+el.dataset.kown); if (!c) return;
   const v = el.value, was = String(c.mgrRaw).trim(); el.disabled = true; el.blur();
   run('saveClient', [c.row, c.name, { G: v }], () => {
     setLocal(c.row, 'G', v); el.disabled = false;
-    if (S.openRow === c.row) { if ($('kfG')) $('kfG').value = v; $('kownTop')?.classList.toggle('none', !K.hasOwner(byRow(c.row))); }
+    if (S.openRow === c.row) { if ($('kfG')) $('kfG').value = v; if ($('kownTop')) $('kownTop').className = ownCls(byRow(c.row)); }
     toast(v ? `${c.name}: האחראי עכשיו ${K.cleanMgr(v) || v}` : `${c.name}: בלי אחראי`); render(); load();
   }, () => { el.disabled = false; el.value = was; });
 }
 // שורה נמוכה ברשימת "הלקוחות". השלב כבר כתוב בכותרת הקבוצה.
 function clientRow(c) {
-  const note = String(c.notes || '').replace(/\s+/g, ' ').trim();
-  return `<div class="k-li" data-krow="${c.row}" tabindex="0" role="button"><b>${esc(c.name)}</b>${c.urgent ? '<span class="k-tag hot">דחוף</span>' : ''}${K.isLate(c, today()) ? '<span class="k-tag late">תאריך ביצוע עבר</span>' : ''}${opts.card?.tag(c) || ''}${K.isContractorLoan(c) ? '<span class="k-tag">הלוואת קבלן</span>' : ''}` +
-    `<span class="k-li-note">${esc(note)}</span>${ownerSelect(c)}</div>`;
+  const note = String(c.notes || '').replace(/\s+/g, ' ').trim(), own = K.hasOwner(c);
+  return `<div class="k-li" data-krow="${c.row}" tabindex="0" role="button"><b>${esc(c.name)}</b>${own ? ownerSelect(c) : ''}${c.urgent ? '<span class="k-tag hot">דחוף</span>' : ''}${K.isLate(c, today()) ? '<span class="k-tag late">תאריך ביצוע עבר</span>' : ''}${opts.card?.tag(c) || ''}${K.isContractorLoan(c) ? '<span class="k-tag">הלוואת קבלן</span>' : ''}` +
+    `<span class="k-li-note">${esc(note)}</span>${own ? '' : ownerSelect(c)}</div>`;
 }
 // הרשימה לפי שלבים: סגורה כשיש הרבה, ונפתחת לבד כשמחפשים או כשנשארו מעט
 function groups(list, auto) {
@@ -183,7 +184,7 @@ function viewClients() {
   const all = clients();
   if (!all.length) return S.err ? errBox() : '<p class="k-sub">טוען את תיקי הלקוחות מהגיליון…</p>';
   const count = {}; all.forEach((c) => { const { id } = K.stationOf(c.stage); count[id] = (count[id] || 0) + 1; });
-  const mgrs = [...new Set(all.map((c) => c.mgr).filter(Boolean))].sort((x, y) => x.localeCompare(y, 'he'));
+  const mgrs = [...new Set([...K.OWNERS, ...all.filter(K.hasOwner).map((c) => c.mgr)])];
   const q = S.q.trim(), t = today(), sel = K.stationById(S.station);
   const list = all.filter((c) => (!q || c.name.includes(q) || String(c.notes).includes(q)) && (S.mgr === 'הכל' || c.mgr === S.mgr) && (!sel || K.stationOf(c.stage) === sel)
     && (!S.urgent || c.urgent) && (!S.late || K.isLate(c, t)) && (!S.noOwner || !K.hasOwner(c))).sort(K.byStation);
@@ -196,7 +197,7 @@ function viewClients() {
     `<div class="k-stages" role="group" aria-label="כמה תיקים בכל שלב">${line.map(station).join('')}</div>` +
     (sel ? `<p class="k-info"><b>${esc(sel.name)}:</b> ${esc(sel.what)}${sel.next ? `<br><b>עוברים הלאה כש:</b> ${esc(sel.next)}.` : ''}</p>` : '') +
     `<div class="k-filters"><input id="kq" type="search" placeholder="חיפוש לפי שם או הערה" value="${esc(S.q)}" aria-label="חיפוש">` +
-    `<select id="kmgr" aria-label="מנהל תיק"><option>הכל</option>${mgrs.map((m) => `<option ${S.mgr === m ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select>` +
+    `<div class="own-seg" role="group" aria-label="סינון לפי אחראי">${['הכל', ...mgrs].map((m) => `<button type="button" class="${K.ownerClass(m)}" data-kmgr="${esc(m)}" aria-pressed="${S.mgr === m}">${m === 'הכל' ? 'הכול' : `${esc(m)} <small>${all.filter((c) => c.mgr === m).length}</small>`}</button>`).join('')}</div>` +
     (filtered() ? '<button class="k-btn alt" id="kclr" type="button">הצג את כולם</button>' : '') + '</div>' +
     `<p class="k-sub">${list.length === 1 ? 'תיק אחד' : `${list.length} תיקים`}${chosen}</p>` +
     (groups(list, !!(q || sel) || list.length <= 20) || '<div class="k-empty">אין כאן תיקים כרגע.</div>');
@@ -379,6 +380,7 @@ function onClick(e) {
   if (ds.kme) { S.viewAs = ds.kme; store.set('view', S.viewAs); render(); }
   else if (ds.kstation !== undefined) { S.station = S.station === ds.kstation ? '' : ds.kstation; S.grp = {}; render(); root.querySelector(`[data-kstation="${ds.kstation}"]`)?.focus({ preventScroll: true });
     const f = root.querySelector('.k-filters'); if (S.station && f?.getBoundingClientRect().top > innerHeight * 0.55) f.scrollIntoView({ block: 'start' }); }
+  else if (ds.kmgr) { S.mgr = ds.kmgr; S.grp = {}; render(); root.querySelector(`[data-kmgr="${ds.kmgr}"]`)?.focus({ preventScroll: true }); }
   else if (ds.kflag !== undefined) { S.grp = {}; if (ds.kflag) S[ds.kflag] = !S[ds.kflag]; else clearFilters(); render(); root.querySelector(`[data-kflag="${ds.kflag}"]`)?.focus({ preventScroll: true }); }
   else if (t.id === 'kmvGo') { const c = clients().find((x) => x.name === S.move); if (c) opts.card.move(c, () => { S.move = ''; render(); }); else toast('בחר קודם לקוח', true); }
   else if (t.id === 'kclr') { clearFilters(); render(); }
@@ -426,7 +428,7 @@ export function mountControl(el, o) {
     root.addEventListener('click', onClick);
     root.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.dataset?.krow && e.target.matches('.k-card, .k-li')) { e.preventDefault(); openClient(+e.target.dataset.krow); } });
     root.addEventListener('input', (e) => { if (e.target.id === 'kq') { S.q = e.target.value; S.grp = {}; render(); } else if (e.target.id === 'ktk') S.tk = e.target.value; else if (e.target.id === 'ktkc') S.tkc = e.target.value; });
-    root.addEventListener('change', (e) => { if (e.target.dataset?.kown) saveOwner(e.target); else if (e.target.id === 'kmgr') { S.mgr = e.target.value; S.grp = {}; render(); } else if (e.target.id === 'kmv') S.move = e.target.value; else if (e.target.id === 'ktkf') { readShot(e.target.files?.[0]); e.target.value = ''; } });
+    root.addEventListener('change', (e) => { if (e.target.dataset?.kown) saveOwner(e.target); else if (e.target.id === 'kmv') S.move = e.target.value; else if (e.target.id === 'ktkf') { readShot(e.target.files?.[0]); e.target.value = ''; } });
     root.addEventListener('toggle', (e) => { if (e.target.id === 'kmeetBox') S.meetOpen = e.target.open; }, true);
   }
 }

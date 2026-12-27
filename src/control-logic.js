@@ -109,6 +109,9 @@ const order = (s) => (s.id === 'shelf' ? 90 : s.id === 'none' ? 99 : s.id);
 export const byStation = (x, y) => order(stationOf(x.stage)) - order(stationOf(y.stage)) || y.urgent - x.urgent || x.name.localeCompare(y.name, 'he');
 // "ממתינים" ו"משימות כלליות" בעמודת מנהל התיק הם לא אדם
 export const hasOwner = (c) => !!c.mgr && !/ממתינ|משימות|כללי/.test(c.mgr);
+// צבע קבוע לכל אחראי, וכפתורי סינון (R66, רפאל 27.12.2026)
+export const OWNERS = ['רפאל', 'אבינתן'];
+export const ownerClass = (name) => ({ 'רפאל': 'own-r', 'אבינתן': 'own-a' })[String(name || '').trim()] || '';
 export const isContractorLoan = (c) => /הלוואת קבלן/.test(`${c.stage} ${c.deal} ${c.notes}`);
 // אחרי הביצוע (תחנות 10–11) תאריך שעבר הוא תקין
 export const isLate = (c, today) => !!c.due && c.due < today && ![10, 11].includes(stationOf(c.stage).id);

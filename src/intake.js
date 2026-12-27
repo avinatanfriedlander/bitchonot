@@ -1,9 +1,10 @@
 // לשונית "איסוף מסמכים" (PRD R39–R44, רפאל 27.12.2026). אותה שפה עיצובית של לוח הבטחונות.
 // הפעולות מסומנות data-i (ולא data-act), כדי שלא יתנגשו עם האירועים של הבטחונות.
 import * as N from './intake-logic.js';
+import { OWNERS, ownerClass } from './control-logic.js';
 
 let o = null;            // הכלים שמגיעים מ-ui.js
-const V = { sel: null, archive: false, open: false, listY: 0, add: false, filter: null };
+const V = { sel: null, archive: false, open: false, listY: 0, add: false, filter: null, mgr: '' };
 const esc = (v) => o.esc(v);
 const S = () => o.S;
 const docsOf = (id) => S().intake_docs.filter((d) => d.client_id === id);
@@ -12,9 +13,9 @@ const people = (c) => (Array.isArray(c.people) ? c.people : []);
 const el = (id) => document.getElementById(id);
 
 export function mount(opts) { o = opts; document.getElementById('app').addEventListener('click', onClick); document.getElementById('app').addEventListener('keydown', onKey); }
-export function select(id) { Object.assign(V, { sel: id, archive: !!client(id)?.archived, open: true, add: false, filter: null }); }
+export function select(id) { Object.assign(V, { sel: id, archive: !!client(id)?.archived, open: true, add: false, filter: null, mgr: '' }); }
 export function show(view) {
-  view.innerHTML = `<section class="stats" id="iStats"></section><div id="iBanners"></div>
+  view.innerHTML = `<section class="stats" id="iStats"></section><div id="iOwners"></div><div id="iBanners"></div>
     <div class="main"><section class="cards" id="iCards" aria-label="לקוחות באיסוף מסמכים"></section><section class="detail" id="iDetail" aria-label="המסמכים של הלקוח"></section></div>`;
   render();
 }
@@ -26,6 +27,8 @@ export function render() {
   const stat = (k, n, label, title) => `<button class="stat" data-i="filter" data-id="${k}" aria-pressed="${!V.archive && (V.filter || '') === k}" title="${title}"><b>${n}</b><span>${label}</span></button>`;
   el('iStats').innerHTML = stat('', active.length, 'באיסוף מסמכים', 'הצגת כל הלקוחות')
     + stat('ready', active.filter(is.ready).length, 'מוכנים למכתב מסכם', 'הצגת מי שכל המסמכים שלו תקינים');
+  const pool = V.archive ? S().intake_clients.filter((c) => c.archived) : active;
+  el('iOwners').innerHTML = `<div class="own-seg" role="group" aria-label="סינון לפי אחראי">${['', ...OWNERS].map((m) => `<button type="button" class="${ownerClass(m)}" data-i="owner" data-id="${m}" aria-pressed="${V.mgr === m}">${m ? `${m} <small>${pool.filter((c) => c.manager === m).length}</small>` : 'הכול'}</button>`).join('')}</div>`;
   const archived = S().intake_clients.length - active.length;
   el('iBanners').innerHTML = [
     V.archive ? '<div class="banner">מציג לקוחות שסיימו איסוף<button class="btn" data-i="archive-view">חזרה לאיסוף</button></div>' : '',
@@ -34,10 +37,10 @@ export function render() {
     o.demo ? '<div class="banner warn">מצב הדגמה במחשב המקומי – הנתונים לדוגמה ולא נשמרים</div>' : '',
   ].join('');
   const q = S().q.trim();
-  const list = N.sortIntake(S().intake_clients.filter((c) => !!c.archived === V.archive && (!V.filter || is[V.filter](c)) && (!q || c.name.includes(q) || people(c).some((p) => p.name.includes(q)))), docsOf);
+  const list = N.sortIntake(S().intake_clients.filter((c) => !!c.archived === V.archive && (!V.filter || is[V.filter](c)) && (!V.mgr || c.manager === V.mgr) && (!q || c.name.includes(q) || people(c).some((p) => p.name.includes(q)))), docsOf);
   if (V.sel && !client(V.sel)) V.sel = null;
   if (!V.sel && list.length && !o.narrow()) V.sel = list[0].id;
-  el('iCards').innerHTML = (list.length ? list.map(card).join('') : `<div class="empty"><p>${q ? `לא נמצא לקוח בשם "${esc(q)}".` : V.filter === 'ready' ? 'עוד אין לקוחות שמוכנים למכתב מסכם.' : V.archive ? 'עוד אין לקוחות שסיימו איסוף.' : 'אין כרגע לקוחות באיסוף מסמכים.'}</p></div>`)
+  el('iCards').innerHTML = (list.length ? list.map(card).join('') : `<div class="empty"><p>${q ? `לא נמצא לקוח בשם "${esc(q)}".` : V.mgr ? `אין כאן לקוחות של ${esc(V.mgr)}.` : V.filter === 'ready' ? 'עוד אין לקוחות שמוכנים למכתב מסכם.' : V.archive ? 'עוד אין לקוחות שסיימו איסוף.' : 'אין כרגע לקוחות באיסוף מסמכים.'}</p></div>`)
     + (!V.archive && archived ? `<button class="link quiet i-arch" data-i="archive-view">סיימו איסוף (${archived})</button>` : '');
   const c = client(V.sel), d = el('iDetail');
   const typed = el('i-new')?.value, focused = document.activeElement?.id === 'i-new';
@@ -49,14 +52,16 @@ export function render() {
 }
 
 const sourceSelect = (v) => `<label class="field"><span>איך הלקוח הגיע</span><select name="source"><option value="">לא נבחר</option>${Object.entries(N.SOURCES).map(([k, t]) => `<option value="${k}"${k === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>`;
-const meta = (c) => [c.deal_type, N.SOURCES[c.source], c.manager ? `מנהל התיק: ${c.manager}` : ''].filter(Boolean).map(esc).join(' · ');
+const meta = (c) => [c.deal_type, N.SOURCES[c.source]].filter(Boolean).map(esc).join(' · ');
+const ownTag = (c) => (c.manager ? ` <span class="tag own ${ownerClass(c.manager)}">${esc(c.manager)}</span>` : '');
+const managerSelect = (v) => `<label class="field"><span>מנהל התיק</span><select name="manager"><option value="">לא נבחר</option>${[...new Set([...OWNERS, v].filter(Boolean))].map((m) => `<option${m === v ? ' selected' : ''}>${esc(m)}</option>`).join('')}</select></label>`;
 const counts = (p) => [['bad', 'לא תקין'], ['check', 'לבדוק'], ['missing', 'חסר']].filter(([k]) => p[k])
   .map(([k, t]) => `<span class="tag i-${k}">${p[k]} ${t}</span>`).join('');
 
 function card(c) {
   const docs = docsOf(c.id), p = N.progress(docs);
   return `<button class="card${c.id === V.sel ? ' sel' : ''}" data-i="select" data-id="${c.id}" aria-pressed="${c.id === V.sel}">
-    <h3>${esc(c.name)}</h3><div class="meta">${meta(c) || '&nbsp;'}</div>
+    <h3>${esc(c.name)}${ownTag(c)}</h3><div class="meta">${meta(c) || '&nbsp;'}</div>
     <div class="prog"><div class="bar" aria-hidden="true"><i style="width:${p.percent ?? 0}%"></i></div><span class="pct">${p.percent === null ? '—' : `${p.percent}%`}</span></div>
     <div class="itags">${p.complete ? '<span class="tag done">מוכן למכתב מסכם</span>' : counts(p)}</div>
   </button>`;
@@ -65,7 +70,7 @@ function card(c) {
 function detail(c) {
   const all = docsOf(c.id), active = all.filter((d) => !d.removed), removed = all.filter((d) => d.removed), p = N.progress(all);
   return `<button class="link quiet back" data-i="back">${o.I.back}חזרה ללקוחות</button>
-  <div class="dhead"><div><h2>${esc(c.name)}</h2><div class="meta">${meta(c)}</div><div class="itags">${counts(p)}</div></div>${o.ringHtml(p)}</div>
+  <div class="dhead"><div><h2>${esc(c.name)}${ownTag(c)}</h2><div class="meta">${meta(c)}</div><div class="itags">${counts(p)}</div></div>${o.ringHtml(p)}</div>
   ${p.complete ? '<div class="i-ready">כל המסמכים תקינים. אפשר להכין מכתב מסכם.</div>' : ''}
   <div class="dactions">
     ${c.archived ? '' : '<button class="link" data-i="move">העבר שלב</button>'}
@@ -213,7 +218,7 @@ export function newClient() {
     <div class="field"><span>מסמכי נכס (רק אם יש כבר חוזה)</span>${o.chipGroup('prop', ['עוד לא', ...Object.keys(N.PROPERTY)], 'עוד לא')}</div>
     <label class="field"><span>סוג עסקה (לא חובה)</span><input name="deal" maxlength="80" placeholder="למשל: יד שנייה"></label>
     ${sourceSelect()}
-    <label class="field"><span>מנהל התיק (לא חובה)</span><input name="manager" maxlength="40"></label>
+    ${managerSelect()}
     <label class="field"><span>הערות (לא חובה)</span><textarea name="notes" maxlength="2000"></textarea></label>
     <p class="err" role="alert"></p><div class="row"><button class="btn primary" type="submit">פתיחת רשימה</button><button class="btn" data-close>ביטול</button></div>`,
   async (f) => {
@@ -223,7 +228,7 @@ export function newClient() {
     const docs = N.buildDocs(list, { joint: f.joint.checked, mortgage: f.mortgage.checked, privateClient: f.priv.checked, property: f.querySelector('[name=prop]:checked')?.value });
     const id = await o.db.createIntake({ name, source: f.source.value, manager: f.manager.value, deal_type: f.deal.value, notes: f.notes.value, people: list, docs });
     await o.reload();
-    Object.assign(V, { sel: id, archive: false, open: true, add: false, filter: null }); render();
+    Object.assign(V, { sel: id, archive: false, open: true, add: false, filter: null, mgr: '' }); render();
     o.toast(`נפתחה רשימה עם ${docs.length} מסמכים`);
   });
   d.addEventListener('click', (e) => {
@@ -237,7 +242,7 @@ function editDialog(c) {
     <label class="field"><span>שם הלקוח</span><input name="name" maxlength="120" value="${esc(c.name)}" required></label>
     <label class="field"><span>סוג עסקה</span><input name="deal" maxlength="80" value="${esc(c.deal_type)}"></label>
     ${sourceSelect(c.source)}
-    <label class="field"><span>מנהל התיק</span><input name="manager" maxlength="40" value="${esc(c.manager)}"></label>
+    ${managerSelect(c.manager)}
     <label class="field"><span>הערות</span><textarea name="notes" maxlength="2000">${esc(c.notes)}</textarea></label>
     <p class="err" role="alert"></p><div class="row"><button class="btn primary" type="submit">שמירה</button><button class="btn" data-close>ביטול</button></div>`,
   async (f) => {
@@ -267,6 +272,7 @@ function onClick(e) {
     case 'back': V.open = false; render(); scrollTo(0, V.listY); return;
     case 'archive-view': Object.assign(V, { archive: !V.archive, sel: null, open: false, filter: null }); return render();
     case 'filter': Object.assign(V, { filter: id && id !== V.filter ? id : null, archive: false, sel: null, open: false, add: false }); render(); el('iStats').querySelector(`[data-id="${id}"]`)?.focus(); return;
+    case 'owner': Object.assign(V, { mgr: id, sel: null, open: false, add: false }); render(); el('iOwners').querySelector(`[data-id="${id}"]`)?.focus(); return;
     case 'toggle': return toggle(id);
     case 'status': return statusDialog(d);
     case 'menu': return docMenu(b, d);
