@@ -18,6 +18,12 @@ export function linksOf(name, file, intakes, boards) {
   return { intake: intake || null, board: board || null };
 }
 
+// שמות דומים: יש להם לפחות מילה אחת משותפת (לא "משפחת")
+const words = (s) => clean(s).split(/[\s\-–,()/]+/).filter((w) => w.length > 1 && w !== 'משפחת');
+export const similar = (a, b) => { const w = words(b); return words(a).some((x) => w.includes(x)); };
+// השם שונה בגיליון: כרטיסים ששמם כבר לא קיים שם, ודומים לשם של התיק הזה
+export const renamedFrom = (name, files, sheetNames) => (sheetNames.length ? files.filter((f) => !sheetNames.includes(f.sheet_name) && similar(f.sheet_name, name)) : []);
+
 const utc = (s) => { const [y, m, d] = s.split('-').map(Number); return Date.UTC(y, m - 1, d); };
 export function daysUntil(date, now = new Date()) {
   return date ? Math.round((utc(date) - Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())) / 864e5) : null;

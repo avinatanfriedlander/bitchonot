@@ -18,21 +18,51 @@ const dayOf = (iso) => new Date(iso).toLocaleDateString('he-IL', { day: 'numeric
 const btn = (act, label, cls = 'alt', extra = '') => `<button class="k-btn ${cls}" type="button" data-kc="${act}" ${extra}>${label}</button>`;
 
 // ===== תצוגה =====
+// פתוח מההתחלה רק מה ששייך לשלב הנוכחי. השאר שורה אחת עם המצב, ונפתח בלחיצה.
+const OPEN = { 1: ['docs'], 2: ['docs'], 3: ['banks'], 4: ['dates'], 5: ['docs'], 6: ['dates', 'docs'], 7: ['banks'], 8: ['board'], 9: ['board'] };
+let open = null;
+function resetOpen(c) {
+  const set = new Set(OPEN[K.stationOf(c.stage).id] || []);
+  if (C.startsSoon(fileOf(c))) set.add('docs');
+  if (banksOf(c).some((b) => b.status === 'ready' || b.status === 'failed')) set.add('banks');
+  open = { name: c.name, stage: c.stage, set };
+}
+const sec = (key, title, sub, body) => K.section(key, title, sub, body, open.set.has(key));
 export function html(c) {
-  return `<div id="kcTop">${path(c)}</div><h2>תאריכים</h2><div class="k-card" id="kcDates">${dates(c)}</div><div id="kcLive">${live(c)}</div>`;
+  resetOpen(c);
+  return `<div id="kcTop">${path(c)}</div>${sec('dates', 'תאריכים', datesSum(c), dates(c))}<div id="kcLive">${live(c)}</div>`;
+}
+// בטלפון השלבים נגללים לצדדים: השלב הנוכחי באמצע
+export function center() {
+  const ol = document.querySelector('.k-path'), li = ol?.querySelector('.now');
+  if (li) ol.scrollLeft = li.offsetLeft - (ol.clientWidth - li.offsetWidth) / 2;
 }
 // עדכון בלייב: התאריכים לא מצוירים מחדש, כדי לא למחוק משהו באמצע הקלדה
 export function refresh(c) {
   if (!$('kcLive') || $('kcLive').contains(document.activeElement) && document.activeElement.tagName === 'SELECT') return;
-  $('kcTop').innerHTML = path(c); $('kcLive').innerHTML = live(c);
+  const all = [...document.querySelectorAll('.k-dlg .k-sec')], datesBox = all.find((x) => x.dataset.sec === 'dates');
+  if (open?.name === c.name && open.stage === c.stage) open.set = new Set(all.filter((x) => x.open).map((x) => x.dataset.sec));
+  else { resetOpen(c); datesBox.open = open.set.has('dates'); }
+  $('kcTop').innerHTML = path(c); $('kcLive').innerHTML = live(c); $('ksum-dates').innerHTML = datesSum(c); center();
   if ($('kcRem')) $('kcRem').innerHTML = reminders(c);
 }
 
 function path(c) {
   const now = K.stationOf(c.stage), at = K.STATIONS.indexOf(now);
-  return `<ol class="k-path" aria-label="הדרך של התיק">${K.STATIONS.map((s, i) => `<li class="${at < 0 ? '' : i < at ? 'done' : i === at ? 'now' : ''}" title="${esc(s.name)}"${i === at ? ' aria-current="step"' : ''}><i>${s.id}</i><span>${esc(s.name)}</span></li>`).join('')}</ol>`
+  return renamed(c) + `<ol class="k-path" aria-label="הדרך של התיק">${K.STATIONS.map((s, i) => (i === at
+    ? `<li class="now" aria-current="step"><div><i></i><span>${esc(s.name)}</span></div></li>`
+    : `<li class="${i < at ? 'done' : ''}"><button type="button" data-kc="move" data-to="${s.id}" title="העבר לשלב: ${esc(s.name)}"><i>${i < at ? '✓' : ''}</i><span>${esc(s.name)}</span></button></li>`)).join('')}</ol>`
     + `<p class="k-info"><b>${esc(now.name)}:</b> ${esc(now.what)}${now.next ? `<br><b>עוברים הלאה כש:</b> ${esc(now.next)}.` : ''}</p>`
-    + `<div class="k-row">${btn('move', now.id === 11 || at < 0 ? 'העבר לשלב אחר' : 'העבר לשלב הבא', '')}</div>`;
+    + `<div class="k-row">${btn('move', 'העבר שלב', '')}<span class="k-sub">או לחיצה על שלב למעלה</span></div>`;
+}
+function renamed(c) {
+  if (fileOf(c)) return '';
+  const list = C.renamedFrom(c.name, o.S.case_files, o.sheetClients().map((x) => x.name));
+  return list.length ? `<div class="k-info">השם השתנה בגיליון? יש תאריכים ובנקים ששמורים על שם אחר. ${list.map((f) => btn('rename', `זה ${esc(f.sheet_name)}, חבר אותו`, 'alt', `data-id="${f.id}"`)).join(' ')}</div>` : '';
+}
+function datesSum(c) {
+  const f = fileOf(c), out = [f?.contract_date && `חוזה: ${day(f.contract_date)}`, f?.start_date && `תחילת ההליך: ${day(f.start_date)}`].filter(Boolean);
+  return out.join(' · ') || 'עוד לא הוזנו';
 }
 
 function reminders(c) {
@@ -40,20 +70,25 @@ function reminders(c) {
   const list = o.S.reminders.filter((r) => r.case_id === f.id && r.status === 'pending').sort((a, b) => a.send_at.localeCompare(b.send_at));
   const by = new Map();
   for (const r of list) { const k = dayOf(r.send_at); by.set(k, [...(by.get(k) || []), r.recipient === 'avinatan' ? 'אבינתן' : 'רפאל']); }
-  return by.size ? `תזכורות שנקבעו בוואטסאפ: ${[...by].map(([d, who]) => `${d} (${[...new Set(who)].join(' ו')})`).join(', ')}` : 'אין כרגע תזכורות שנקבעו.';
+  const passed = f.remind_before && C.daysUntil(f.contract_date) > 0 && !list.some((r) => r.kind === 'contract-before')
+    ? '<br>נשארו פחות מחודשיים לחוזה, ולכן אין תזכורת אוטומטית. אפשר לבחור תאריך לתזכורת.' : '';
+  return (by.size ? `תזכורות שנקבעו בוואטסאפ: ${[...by].map(([d, who]) => `${d} (${[...new Set(who)].join(' ו')})`).join(', ')}` : 'אין כרגע תזכורות שנקבעו.') + passed;
 }
 function dates(c) {
-  const f = fileOf(c) || {}, on = (v) => (v === false ? '' : 'checked');
+  const f = fileOf(c) || {};
   return `<div class="k-form">
       <label for="kcContract">תאריך חוזה</label><input id="kcContract" type="date" value="${esc(f.contract_date)}">
-      <span></span><div class="k-checks"><label><input type="checkbox" id="kcMonth" ${on(f.remind_month)}>להזכיר לאבינתן אחרי חודש</label><label><input type="checkbox" id="kcHalf" ${on(f.remind_half)}>להזכיר לאבינתן אחרי חצי שנה</label></div>
+      <span></span><div class="k-checks"><label><input type="checkbox" id="kcBefore" ${f.remind_before === false ? '' : 'checked'}>להזכיר לאבינתן חודשיים לפני החוזה</label></div>
+      <label for="kcOn">תזכורת לאבינתן בתאריך</label><input id="kcOn" type="date" value="${esc(f.remind_on)}">
       <label for="kcStart">תחילת ההליך</label><input id="kcStart" type="date" value="${esc(f.start_date)}">
       <span></span><span class="k-sub">חודש לפני נשלחת תזכורת לאבינתן ולרפאל, לוודא שהכול קיים.</span>
     </div><div class="k-row">${btn('dates', 'שמור תאריכים', 'pur')}</div><p class="k-note" id="kcRem">${reminders(c)}</p>`;
 }
 
-function linkSelect(col, list, current) {
-  return `<select data-kclink="${col}" aria-label="בחירת לקוח"><option value="">בחר מהרשימה</option>${[...list].sort((a, b) => a.name.localeCompare(b.name, 'he')).map((x) => `<option value="${x.id}" ${x.id === current ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>`;
+function linkSelect(col, list, name) {
+  const row = (x) => `<option value="${x.id}">${esc(x.name)}</option>`, all = [...list].sort((a, b) => a.name.localeCompare(b.name, 'he'));
+  const near = all.filter((x) => C.similar(x.name, name)), rest = all.filter((x) => !near.includes(x));
+  return `<select data-kclink="${col}" aria-label="בחירת לקוח"><option value="">בחר מהרשימה</option>${near.length ? `<optgroup label="שמות דומים">${near.map(row).join('')}</optgroup><optgroup label="כל השאר">${rest.map(row).join('')}</optgroup>` : rest.map(row).join('')}</select>`;
 }
 function progressRow(p, unit) {
   return `<div class="k-bar" aria-hidden="true"><i style="width:${p.percent ?? 0}%"></i></div><p class="k-text">${p.total ? `${p.done} מתוך ${p.total} ${unit}` : 'הרשימה ריקה'}</p>`;
@@ -62,15 +97,16 @@ function docsBox(c, intake) {
   const f = fileOf(c), p = intake && N.progress(docsOf(intake));
   const soon = C.startsSoon(f), n = C.daysUntil(f?.start_date);
   const warn = soon && p && !p.complete ? `<p class="k-err">ההליך מתחיל ${n ? `בעוד ${n} ימים` : 'היום'}, ו-${p.total - p.done} מסמכים עוד לא תקינים.</p>` : soon && !p ? `<p class="k-err">ההליך מתחיל ${n ? `בעוד ${n} ימים` : 'היום'}, ואין לתיק רשימת מסמכים.</p>` : '';
-  return `<h2>מסמכים</h2><div class="k-card">${warn}${intake
+  const sub = !p ? 'אין רשימה' : !p.total ? 'הרשימה ריקה' : p.complete ? 'הכול תקין' : `${p.done} מתוך ${p.total} תקינים`;
+  return sec('docs', 'מסמכים', sub, `${warn}${intake
     ? progressRow(p, 'מסמכים תקינים') + `<div class="k-row">${btn('open-intake', 'פתח באיסוף מסמכים')}${btn('ask', 'אבינתן מבקש מסמכים', 'pur')}</div>`
-    : `<p class="k-text">אין עדיין רשימת מסמכים שמחוברת לתיק הזה. אם היא קיימת בשם אחר, בחר אותה:</p><div class="k-row">${linkSelect('intake_client_id', o.S.intake_clients, '')}${btn('ask', 'אבינתן מבקש מסמכים', 'pur')}</div>`}</div>`;
+    : `<p class="k-text">אין עדיין רשימת מסמכים שמחוברת לתיק הזה. אם היא קיימת בשם אחר, בחר אותה:</p><div class="k-row">${linkSelect('intake_client_id', o.S.intake_clients, c.name)}${btn('ask', 'אבינתן מבקש מסמכים', 'pur')}</div>`}`);
 }
-function boardBox(board) {
+function boardBox(c, board) {
   const p = board && o.boardProgress(board.id);
-  return `<h2>בטחונות</h2><div class="k-card">${board
+  return sec('board', 'בטחונות', !board ? 'עוד לא נפתח' : p.total ? `${p.done} מתוך ${p.total} הושלמו` : 'הרשימה ריקה', `${board
     ? `<p class="k-note">${esc(board.bank)} · ${esc(board.deal_type)}</p>${progressRow(p, 'שורות הושלמו')}<div class="k-row">${btn('open-board', 'פתח בבטחונות')}</div>`
-    : `<p class="k-text">התיק עוד לא בבטחונות. אם הוא שם בשם אחר, בחר אותו:</p><div class="k-row">${linkSelect('board_client_id', o.S.clients.filter((x) => !x.archived), '')}</div>`}</div>`;
+    : `<p class="k-text">התיק עוד לא בבטחונות. אם הוא שם בשם אחר, בחר אותו:</p><div class="k-row">${linkSelect('board_client_id', o.S.clients.filter((x) => !x.archived), c.name)}</div>`}`);
 }
 
 function bankRow(b) {
@@ -90,13 +126,15 @@ function bankRow(b) {
 function bankGroup(c, stage) {
   const rows = banksOf(c).filter((b) => b.stage === stage).sort((a, b) => C.CASE_BANKS.indexOf(a.bank) - C.CASE_BANKS.indexOf(b.bank));
   const free = C.CASE_BANKS.filter((b) => !rows.some((r) => r.bank === b));
-  return `<div class="k-card"><b>${C.STAGES[stage]}</b>${rows.map(bankRow).join('') || '<p class="k-note">עוד לא נבחרו בנקים.</p>'}`
+  return `<div class="k-bgroup"><b>${C.STAGES[stage]}</b>${rows.map(bankRow).join('') || '<p class="k-note">עוד לא נבחרו בנקים.</p>'}`
     + (free.length ? `<div class="k-row k-add"><span class="k-sub">הוסף בנק:</span>${free.map((b) => btn('bank-add', `+ ${esc(b)}`, 'add', `data-stage="${stage}" data-bank="${esc(b)}"`)).join('')}</div>` : '') + '</div>';
 }
 function live(c) {
   const { intake, board } = linked(c), id = K.stationOf(c.stage).id;
   const order = id >= 7 && id <= 11 ? ['negotiation', 'approval'] : ['approval', 'negotiation'];
-  return docsBox(c, intake) + '<h2>בנקים <small>לאן מגישים, ומה המצב</small></h2>' + order.map((s) => bankGroup(c, s)).join('') + boardBox(board);
+  const banks = banksOf(c), sent = banks.filter((b) => b.status === 'submitted').length;
+  const sub = !banks.length ? 'עוד לא נבחרו' : banks.some((b) => b.status === 'ready' || b.status === 'failed') ? 'מחכה לך' : `${sent} מתוך ${banks.length} הוגשו`;
+  return docsBox(c, intake) + sec('banks', 'בנקים', sub, order.map((s) => bankGroup(c, s)).join('')) + boardBox(c, board);
 }
 
 // תגית ברשימת התיקים
@@ -157,13 +195,13 @@ function askDialog(c) {
   });
 }
 
-// ===== מעבר שלב (R57): השלב הבא כבר מסומן, ואפשר לבחור אחר =====
-function moveDialog(c, intake, done) {
-  const list = o.stages(), next = K.nextStage(c.stage, list), now = K.stationOf(c.stage);
+// ===== מעבר שלב (R57): קדימה או אחורה. מסומן מראש השלב שלחצו עליו, או זה שבא אחרי הנוכחי =====
+function moveDialog(c, intake, done, to) {
+  const list = o.stages(), next = to ? K.stageFor(K.stationById(to), list) : K.nextStage(c.stage, list), now = K.stationOf(c.stage);
   const p = intake && N.progress(docsOf(intake)), left = p ? p.total - p.done : 0;
-  const name = (s) => { const x = K.stationOf(s); return typeof x.id === 'number' ? `${x.id}. ${s.replace(/^[א-ת]{1,3}\s*-\s*/, '')}` : s.replace(/^[א-ת]{1,3}\s*-\s*/, ''); };
+  const name = (s) => s.replace(/^[א-ת]{1,3}\s*-\s*/, '');
   const order = [...list].sort((a, b) => K.byStation({ stage: a, name: a, urgent: 0 }, { stage: b, name: b, urgent: 0 }));
-  o.dialog(`<h2>מעבר שלב</h2><p class="hint">${esc(c.name)} נמצא עכשיו ב"${esc(now.name)}".${now.next ? ` עוברים הלאה כש: ${esc(now.next)}.` : ''}</p>
+  o.dialog(`<h2>העבר שלב</h2><p class="hint">${esc(c.name)} נמצא עכשיו ב"${esc(now.name)}".${now.next ? ` עוברים הלאה כש: ${esc(now.next)}.` : ''}</p>
     ${now.id === 2 && left ? `<p class="k-err">שים לב: ${left === 1 ? 'מסמך אחד עוד לא תקין' : `${left} מסמכים עוד לא תקינים`}.</p>` : ''}
     <label class="field"><span>לאיזה שלב להעביר</span><select name="stage" class="k-select"><option value="">בחר שלב</option>${order.filter((s) => s !== c.stage).map((s) => `<option value="${esc(s)}" ${s === next ? 'selected' : ''}>${esc(name(s))}</option>`).join('')}</select></label>
     ${intake && !intake.archived ? `<label class="k-check"><input type="checkbox" name="finish" ${p.complete ? 'checked' : ''}>סיימנו לאסוף: להוריד את הלקוח מלשונית "איסוף מסמכים"</label>` : ''}
@@ -200,19 +238,22 @@ export function moveFromIntake(intake, onFinish) {
   });
 }
 
+const resetDates = (c) => { const box = $('ksum-dates')?.closest('details')?.querySelector('.k-sec-body'); if (box) box.innerHTML = dates(c); };
 export function onClick(e, c) {
   const b = e.target.closest('[data-kc]'); if (!b) return false;
   const row = o.S.case_banks.find((x) => x.id === b.dataset.id);
   const setBank = (status, msg) => act(c, b, async () => o.upsert('case_banks', await o.db.updateCaseBank(row.id, { status })), msg);
   switch (b.dataset.kc) {
     case 'dates':
-      if (badDate('kcContract') || badDate('kcStart')) { o.toast('אחד התאריכים לא תקין', true); break; }
+      if (badDate('kcContract') || badDate('kcOn') || badDate('kcStart')) { o.toast('אחד התאריכים לא תקין', true); break; }
+      if ($('kcOn').value && $('kcOn').value !== fileOf(c)?.remind_on && C.daysUntil($('kcOn').value) < 0) { o.toast('תאריך התזכורת כבר עבר. בחר תאריך אחר', true); break; }
       act(c, b, async () => {
-        await saveFile(c, { contract_date: $('kcContract').value || null, start_date: $('kcStart').value || null, remind_month: $('kcMonth').checked, remind_half: $('kcHalf').checked });
+        await saveFile(c, { contract_date: $('kcContract').value || null, start_date: $('kcStart').value || null, remind_before: $('kcBefore').checked, remind_on: $('kcOn').value || null });
         await o.reload(); b.disabled = false;
       }, 'התאריכים נשמרו'); break;
     case 'ask': askDialog(c); break;
-    case 'move': moveDialog(c, linked(c).intake); break;
+    case 'move': moveDialog(c, linked(c).intake, null, b.dataset.to); break;
+    case 'rename': act(c, b, async () => { o.upsert('case_files', await o.db.renameCase(b.dataset.id, c.name)); await o.reload(); resetDates(c); }, 'התיק חובר'); break;
     case 'open-intake': o.openIntake(linked(c).intake.id); break;
     case 'open-board': o.openBoard(linked(c).board.id); break;
     case 'bank-add': act(c, b, async () => { const f = fileOf(c) || await saveFile(c, {}); o.upsert('case_banks', await o.db.addCaseBank({ case_id: f.id, stage: b.dataset.stage, bank: b.dataset.bank })); }); break;

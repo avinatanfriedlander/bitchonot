@@ -102,6 +102,8 @@ export function nextStage(stage, list) {
   const at = STATIONS.indexOf(stationOf(stage));
   return at < 0 || at === STATIONS.length - 1 ? '' : stageFor(STATIONS[at + 1], list);
 }
+// חלק מתקפל בכרטיס. sub ו-body מגיעים אחרי esc.
+export const section = (key, title, sub, body, open) => `<details class="k-sec" data-sec="${key}"${open ? ' open' : ''}><summary><b>${title}</b><span id="ksum-${key}">${sub}</span></summary><div class="k-sec-body">${body}</div></details>`;
 export const stationById = (id) => [...STATIONS, SHELF, NOWHERE].find((s) => String(s.id) === String(id));
 const order = (s) => (s.id === 'shelf' ? 90 : s.id === 'none' ? 99 : s.id);
 export const byStation = (x, y) => order(stationOf(x.stage)) - order(stationOf(y.stage)) || y.urgent - x.urgent || x.name.localeCompare(y.name, 'he');

@@ -22,7 +22,7 @@ const store = { get: (k) => { try { return localStorage.getItem('lb-' + k); } ca
 const $ = (id) => document.getElementById(id);
 const today = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
 
-const S = { me: '', viewAs: '', tab: 'waiting', q: '', mgr: 'הכל', station: '', urgent: false, late: false, noOwner: false, data: null, err: '', openRow: null, gone: {}, loading: false, tk: '', tkc: '', noteOpen: {}, shot: null, meetOpen: false, move: '' };
+const S = { me: '', viewAs: '', tab: 'waiting', q: '', mgr: 'הכל', station: '', urgent: false, late: false, noOwner: false, data: null, err: '', openRow: null, gone: {}, loading: false, tk: '', tkc: '', noteOpen: {}, grp: {}, shot: null, meetOpen: false, move: '' };
 let root = null, opts = null, dlg = null, timer = null;
 
 const clients = () => K.clients(S.data);
@@ -75,7 +75,7 @@ function insCard({ item, client, kind }) {
 }
 
 // ===== תצוגות =====
-const stationTag = (c) => { const s = K.stationOf(c.stage); return s === K.NOWHERE ? c.stage : s === K.SHELF ? s.name : `${s.id}. ${s.name}`; };
+const stationTag = (c) => { const s = K.stationOf(c.stage); return s === K.NOWHERE ? c.stage : s.name; };
 function clientCard(c, why, canHide) {
   const late = K.isLate(c, today());
   return `<div class="k-card k-pick" data-krow="${c.row}" tabindex="0" role="button">` +
@@ -83,6 +83,20 @@ function clientCard(c, why, canHide) {
     `<span class="k-tag st">${esc(stationTag(c))}</span>${K.isContractorLoan(c) ? '<span class="k-tag">הלוואת קבלן</span>' : ''}${K.hasOwner(c) ? `<span class="k-tag">${esc(c.mgr)}</span>` : '<span class="k-tag warn">בלי אחראי</span>'}${c.claude && !c.claude.includes('איסוף מסמכים') ? `<span class="k-tag">${esc(c.claude)}</span>` : ''}` +
     (canHide ? `<button class="k-hide" type="button" data-khide="${c.row}" aria-label="להוריד את ${esc(c.name)} מהרשימה">להוריד מהרשימה</button>` : '') + '</div>' +
     (why ? `<p class="k-note">${esc(why)}</p>` : c.notes ? `<p class="k-note">${esc(String(c.notes).slice(0, 220))}</p>` : '') + '</div>';
+}
+// שורה נמוכה ברשימת "הלקוחות". השלב כבר כתוב בכותרת הקבוצה.
+function clientRow(c) {
+  const note = String(c.notes || '').replace(/\s+/g, ' ').trim();
+  return `<div class="k-li" data-krow="${c.row}" tabindex="0" role="button"><b>${esc(c.name)}</b>${c.urgent ? '<span class="k-tag hot">דחוף</span>' : ''}${K.isLate(c, today()) ? '<span class="k-tag late">תאריך ביצוע עבר</span>' : ''}${opts.card?.tag(c) || ''}${K.isContractorLoan(c) ? '<span class="k-tag">הלוואת קבלן</span>' : ''}` +
+    `<span class="k-li-note">${esc(note)}</span><span class="k-li-who">${K.hasOwner(c) ? esc(c.mgr) : 'בלי אחראי'}</span></div>`;
+}
+// הרשימה לפי שלבים: סגורה כשיש הרבה, ונפתחת לבד כשמחפשים או כשנשארו מעט
+function groups(list, auto) {
+  return [...K.STATIONS, K.SHELF, K.NOWHERE].map((s) => {
+    const own = list.filter((c) => K.stationOf(c.stage) === s); if (!own.length) return '';
+    const hot = own.filter((c) => c.urgent).length;
+    return `<details class="k-sec k-grp"${S.grp[s.id] ?? auto ? ' open' : ''}><summary data-kgrp="${s.id}"><b>${esc(s.name)}</b><span class="k-n">${own.length}</span>${hot ? `<span class="k-tag hot">${hot === 1 ? 'אחד דחוף' : `${hot} דחופים`}</span>` : ''}</summary><div class="k-lis">${own.map(clientRow).join('')}</div></details>`;
+  }).join('');
 }
 function lateCard(c) {
   return `<div class="k-card"><div class="k-row"><button class="k-name k-link" type="button" data-krow="${c.row}">${esc(c.name)}</button><span class="k-tag late">תאריך ביצוע: ${esc(c.dueRaw)}</span><span class="k-tag st">${esc(stationTag(c))}</span></div>` +
@@ -160,7 +174,7 @@ function viewClients() {
   const list = all.filter((c) => (!q || c.name.includes(q) || String(c.notes).includes(q)) && (S.mgr === 'הכל' || c.mgr === S.mgr) && (!sel || K.stationOf(c.stage) === sel)
     && (!S.urgent || c.urgent) && (!S.late || K.isLate(c, t)) && (!S.noOwner || !K.hasOwner(c))).sort(K.byStation);
   const kpi = (k, n, label, hot) => `<button class="k-kpi${hot ? ' hot' : ''}" type="button" data-kflag="${k}" aria-pressed="${k ? S[k] : !filtered()}"><b>${n}</b>${label}</button>`;
-  const station = (s) => `<button class="k-st" type="button" data-kstation="${s.id}" aria-pressed="${sel === s}" aria-label="שלב ${s.id}: ${esc(s.name)}, ${count[s.id] || 0} תיקים"><i>${s.id}</i><b>${count[s.id] || 0}</b><span>${esc(s.name)}</span></button>`;
+  const station = (s) => `<button class="k-st" type="button" data-kstation="${s.id}" aria-pressed="${sel === s}" aria-label="${esc(s.name)}, ${count[s.id] || 0} תיקים"><b>${count[s.id] || 0}</b><span>${esc(s.name)}</span></button>`;
   const side = (s) => `<button class="k-side" type="button" data-kstation="${s.id}" aria-pressed="${sel === s}">${esc(s.name)} <b>${count[s.id] || 0}</b></button>`;
   const chosen = [sel?.name, S.urgent && 'דחופים', S.late && 'תאריך ביצוע עבר', S.noOwner && 'בלי אחראי'].filter(Boolean).map((x) => ` · ${esc(x)}`).join('');
   return `<div class="k-kpis">${kpi('', all.length, 'תיקים פעילים')}${kpi('urgent', all.filter((c) => c.urgent).length, 'דחופים', true)}${kpi('late', all.filter((c) => K.isLate(c, t)).length, 'תאריך ביצוע עבר')}${kpi('noOwner', all.filter((c) => !K.hasOwner(c)).length, 'בלי אחראי')}</div>` +
@@ -172,16 +186,16 @@ function viewClients() {
     `<select id="kmgr" aria-label="מנהל תיק"><option>הכל</option>${mgrs.map((m) => `<option ${S.mgr === m ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select>` +
     (filtered() ? '<button class="k-btn alt" id="kclr" type="button">הצג את כולם</button>' : '') + '</div>' +
     `<p class="k-sub">${list.length === 1 ? 'תיק אחד' : `${list.length} תיקים`}${chosen}</p>` +
-    (list.map((c) => clientCard(c)).join('') || '<div class="k-empty">אין כאן תיקים כרגע.</div>');
+    (groups(list, !!(q || sel) || list.length <= 20) || '<div class="k-empty">אין כאן תיקים כרגע.</div>');
 }
 const filtered = () => !!(S.station || S.q || S.mgr !== 'הכל' || S.urgent || S.late || S.noOwner);
-const clearFilters = () => Object.assign(S, { station: '', q: '', mgr: 'הכל', urgent: false, late: false, noOwner: false });
-// העברת לקוח לשלב הבא מתוך "מצב המערכת" (R57)
+const clearFilters = () => Object.assign(S, { grp: {}, station: '', q: '', mgr: 'הכל', urgent: false, late: false, noOwner: false });
+// העברת לקוח לשלב אחר מתוך "מצב המערכת" (R57)
 function moveBox() {
   const list = clients().sort((x, y) => x.name.localeCompare(y.name, 'he'));
   if (!list.length) return '';
-  return `<div class="k-card k-task"><h2>העבר לקוח לשלב הבא</h2><div class="k-row"><select id="kmv" aria-label="איזה לקוח להעביר"><option value="">בחר לקוח</option>${list.map((c) => `<option value="${esc(c.name)}" ${S.move === c.name ? 'selected' : ''}>${esc(c.name)} – ${esc(stationTag(c))}</option>`).join('')}</select>` +
-    '<button class="k-btn" id="kmvGo" type="button">העבר לשלב הבא</button></div><p class="k-note">לפני השמירה נפתח חלון עם השלב הבא, ואפשר לבחור שלב אחר. השלב נשמר גם בגיליון.</p></div>';
+  return `<div class="k-card k-task"><h2>העבר שלב ללקוח</h2><div class="k-row"><select id="kmv" aria-label="איזה לקוח להעביר"><option value="">בחר לקוח</option>${list.map((c) => `<option value="${esc(c.name)}" ${S.move === c.name ? 'selected' : ''}>${esc(c.name)} – ${esc(stationTag(c))}</option>`).join('')}</select>` +
+    '<button class="k-btn" id="kmvGo" type="button">העבר שלב</button></div><p class="k-note">נפתח חלון שבו בוחרים לאיזה שלב להעביר, קדימה או אחורה. השלב נשמר גם בגיליון.</p></div>';
 }
 function viewSystem() {
   const pc = K.pcState(S.data?.system), byName = {};
@@ -220,14 +234,15 @@ function meetingsBox(c) {
   const key = (m) => { const s = String(m.date || '').trim(); return /^\d{4}-\d{2}-\d{2}/.test(s) ? s : ''; };
   const list = (S.data?.meetings || []).filter((m) => String(m.client || '').trim() === c.name).sort((x, y) => key(y).localeCompare(key(x)));
   if (!list.length) return '';
-  return `<h2>פגישות <small>${list.length === 1 ? 'פגישה אחת שסוכמה' : list.length + ' פגישות שסוכמו'}</small></h2>` + list.map(meetingCard).join('');
+  return K.section('meetings', 'פגישות', list.length === 1 ? 'פגישה אחת שסוכמה' : list.length + ' פגישות שסוכמו', list.map(meetingCard).join(''));
 }
 function clientDialog(c) {
   const reqs = S.data.requests.filter((r) => Number(r.row) === c.row && r.client === c.name).sort((x, y) => String(y.at).localeCompare(String(x.at)));
   const f = (k, v) => (v ? `<dt>${k}</dt><dd>${esc(v)}</dd>` : '');
   const msg = S.data.messages.filter((m) => m.client === c.name).sort((x, y) => String(y.at).localeCompare(String(x.at)))[0];
-  return `<h3>${esc(c.name)}</h3><div class="k-row">${c.urgent ? '<span class="k-tag hot">דחוף</span>' : ''}<span class="k-tag st">${esc(stationTag(c))}</span></div>` + (opts.card?.html(c) || '') + '<h2>פרטים מהגיליון</h2>' +
-    `<dl>${f('תאריך ביצוע משכנתא', c.mortgageExec)}${f('מתפעלת', c.op)}${f('סוג עסקה', c.deal)}${f('עדכון מסמכים מקלוד', c.claudeDocs)}${f('הוגשו לבנקים', c.submitted)}${f('איזה בנק נסגר', c.bankClosed)}${f('תוקף אישור', c.expiry)}${f('ביטוח', c.insurance)}${f('הערות לרוחמי', c.ruchami)}</dl>` +
+  const facts = `${f('תאריך ביצוע משכנתא', c.mortgageExec)}${f('מתפעלת', c.op)}${f('סוג עסקה', c.deal)}${f('עדכון מסמכים מקלוד', c.claudeDocs)}${f('הוגשו לבנקים', c.submitted)}${f('איזה בנק נסגר', c.bankClosed)}${f('תוקף אישור', c.expiry)}${f('ביטוח', c.insurance)}${f('הערות לרוחמי', c.ruchami)}`;
+  return `<h3>${esc(c.name)}</h3><div class="k-row">${c.urgent ? '<span class="k-tag hot">דחוף</span>' : ''}<span class="k-tag st" id="kstg">${esc(stationTag(c))}</span></div>` + (opts.card?.html(c) || '') +
+    (facts ? K.section('facts', 'פרטים מהגיליון', esc([c.deal, c.op && `מתפעלת: ${c.op}`].filter(Boolean).join(' · ')), `<dl>${facts}</dl>`) : '') +
     meetingsBox(c) +
     (msg ? `<h2>הודעה מוכנה ללקוח <small>${esc(K.since(msg.at))}</small></h2><div class="k-card k-text">${esc(msg.text)}</div><button class="k-btn" type="button" data-kmsg="${esc(msg._row)}">העתק הודעה</button>` : '') +
     '<h2>לשנות בתיק</h2><div class="k-form">' +
@@ -238,10 +253,10 @@ function clientDialog(c) {
       (K.canEditExec(S.data) ? `<label for="kfK">תאריך ביצוע</label><input id="kfK" type="date" value="${K.toInputDate(c.exec)}">` : '<label>תאריך ביצוע</label><span>משנים כרגע רק בגיליון</span>') +
       `<label for="kfE">הערות</label><textarea id="kfE">${esc(c.notes)}</textarea>` +
     '</div><div class="k-row" style="margin-top:10px"><button class="k-btn pur" id="ksave" type="button">שמור בגיליון</button></div>' +
-    '<h2>מה לעשות?</h2><p class="k-info">לוחצים על פעולה, וקלוד מבצע אותה בסבב הבא של המחשב הנייח. שליחה החוצה תחכה לאישור שלך בצ\'אט של Claude.</p>' +
+    K.section('acts', 'בקשה מקלוד על הלקוח', 'חידוש ניירת, מכתב מסכם ועוד', '<p class="k-info">לוחצים על פעולה, וקלוד מבצע אותה בסבב הבא של המחשב הנייח. שליחה החוצה תחכה לאישור שלך בצ\'אט של Claude.</p>' +
     '<textarea id="kextra" placeholder="הערה לבקשה (לא חובה). למשל: כסף אחרון"></textarea>' +
-    '<div class="k-acts" style="margin-top:8px">' + ACTIONS.map((a) => `<button type="button" data-kaction="${esc(a[0])}" title="${esc(a[1])}">${esc(a[0])}</button>`).join('') + '</div>' +
-    (reqs.length ? '<h2>בקשות על הלקוח הזה</h2>' + reqs.map((r) => reqLine(r, false)).join('') : '');
+    '<div class="k-acts" style="margin-top:8px">' + ACTIONS.map((a) => `<button type="button" data-kaction="${esc(a[0])}" title="${esc(a[1])}">${esc(a[0])}</button>`).join('') + '</div>') +
+    (reqs.length ? K.section('reqs', 'בקשות על הלקוח הזה', reqs.length === 1 ? 'בקשה אחת' : `${reqs.length} בקשות`, reqs.map((r) => reqLine(r, false)).join('')) : '');
 }
 
 export function render() {
@@ -257,7 +272,7 @@ export function render() {
 // ===== פעולות =====
 function openClient(row) {
   const c = byRow(row); if (!c) return;
-  S.openRow = row; $('kdlgBody').innerHTML = clientDialog(c); dlg.showModal();
+  S.openRow = row; $('kdlgBody').innerHTML = clientDialog(c); dlg.showModal(); dlg.scrollTop = 0; opts.card?.center();
 }
 function setLocal(row, col, v) {
   const i = row - 2, map = { B: ['a', 1], C: ['a', 2], E: ['a', 4], F: ['a', 5], G: ['a', 6], K: ['b', 1] }[col];
@@ -270,6 +285,7 @@ export async function setStage(c, stage) {
   if (!stage) throw new Error('no-stage');
   await opts.call('saveClient', [c.row, c.name, { C: stage }]);
   setLocal(c.row, 'C', stage); c.stage = stage;
+  if ($('kstg') && S.openRow === c.row) $('kstg').textContent = stationTag(c);
   if ($('kfC')) $('kfC').innerHTML = optionsFor('C', stage, distinct('C'));
   render(); load();
 }
@@ -341,12 +357,13 @@ function lateSave(row) {
 }
 
 function onClick(e) {
+  const g = e.target.closest('[data-kgrp]'); if (g) { S.grp[g.dataset.kgrp] = !g.parentElement.open; return; }
   const t = e.target.closest('button,[data-krow]'); if (!t || !(root.contains(t) || dlg.contains(t))) return;
   const ds = t.dataset;
   if (dlg.contains(t) && ds.kc && byRow(S.openRow)) { opts.card.onClick(e, byRow(S.openRow)); return; }
   if (ds.kme) { S.viewAs = ds.kme; store.set('view', S.viewAs); render(); }
-  else if (ds.kstation !== undefined) { S.station = S.station === ds.kstation ? '' : ds.kstation; render(); root.querySelector(`[data-kstation="${ds.kstation}"]`)?.focus({ preventScroll: true }); }
-  else if (ds.kflag !== undefined) { if (ds.kflag) S[ds.kflag] = !S[ds.kflag]; else clearFilters(); render(); root.querySelector(`[data-kflag="${ds.kflag}"]`)?.focus({ preventScroll: true }); }
+  else if (ds.kstation !== undefined) { S.station = S.station === ds.kstation ? '' : ds.kstation; S.grp = {}; render(); root.querySelector(`[data-kstation="${ds.kstation}"]`)?.focus({ preventScroll: true }); }
+  else if (ds.kflag !== undefined) { S.grp = {}; if (ds.kflag) S[ds.kflag] = !S[ds.kflag]; else clearFilters(); render(); root.querySelector(`[data-kflag="${ds.kflag}"]`)?.focus({ preventScroll: true }); }
   else if (t.id === 'kmvGo') { const c = clients().find((x) => x.name === S.move); if (c) opts.card.move(c, () => { S.move = ''; render(); }); else toast('בחר קודם לקוח', true); }
   else if (t.id === 'kclr') { clearFilters(); render(); }
   else if (t.id === 'kxbtn') dlg.close();
@@ -391,9 +408,9 @@ export function mountControl(el, o) {
   if (el && el !== root) {
     root = el;
     root.addEventListener('click', onClick);
-    root.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.dataset?.krow && e.target.classList.contains('k-card')) { e.preventDefault(); openClient(+e.target.dataset.krow); } });
-    root.addEventListener('input', (e) => { if (e.target.id === 'kq') { S.q = e.target.value; render(); } else if (e.target.id === 'ktk') S.tk = e.target.value; else if (e.target.id === 'ktkc') S.tkc = e.target.value; });
-    root.addEventListener('change', (e) => { if (e.target.id === 'kmgr') { S.mgr = e.target.value; render(); } else if (e.target.id === 'kmv') S.move = e.target.value; else if (e.target.id === 'ktkf') { readShot(e.target.files?.[0]); e.target.value = ''; } });
+    root.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.dataset?.krow && e.target.matches('.k-card, .k-li')) { e.preventDefault(); openClient(+e.target.dataset.krow); } });
+    root.addEventListener('input', (e) => { if (e.target.id === 'kq') { S.q = e.target.value; S.grp = {}; render(); } else if (e.target.id === 'ktk') S.tk = e.target.value; else if (e.target.id === 'ktkc') S.tkc = e.target.value; });
+    root.addEventListener('change', (e) => { if (e.target.id === 'kmgr') { S.mgr = e.target.value; S.grp = {}; render(); } else if (e.target.id === 'kmv') S.move = e.target.value; else if (e.target.id === 'ktkf') { readShot(e.target.files?.[0]); e.target.value = ''; } });
     root.addEventListener('toggle', (e) => { if (e.target.id === 'kmeetBox') S.meetOpen = e.target.open; }, true);
   }
 }

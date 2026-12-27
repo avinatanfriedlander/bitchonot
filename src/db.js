@@ -91,6 +91,7 @@ export const intakeToBoard = async (id, deal, bank) => must(await sb.rpc('intake
 
 // הכרטיס של התיק (PRD R50–R56). השורה נפתחת בפעם הראשונה ששומרים משהו, לפי השם בגיליון.
 export const saveCase = (row) => one(sb.from('case_files').upsert(row, { onConflict: 'sheet_name' }));
+export const renameCase = (id, sheet_name) => one(sb.from('case_files').update({ sheet_name }).eq('id', id));
 export const addCaseBank = (row) => one(sb.from('case_banks').insert(row));
 export const updateCaseBank = (id, patch) => one(sb.from('case_banks').update(patch).eq('id', id));
 export const deleteCaseBank = async (id) => { if (!must(await sb.from('case_banks').delete().eq('id', id).select('id')).length) throw new Error('not-allowed'); };

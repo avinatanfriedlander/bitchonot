@@ -151,17 +151,18 @@ export async function intakeToBoard(id, deal_type, bank) {
 const caseFiles = [], caseBanks = [];
 export async function saveCase(row) {
   let f = caseFiles.find((x) => x.sheet_name === row.sheet_name);
-  if (!f) { f = { id: uid(), contract_date: null, start_date: null, remind_month: true, remind_half: true, intake_client_id: null, board_client_id: null }; caseFiles.push(f); }
+  if (!f) { f = { id: uid(), contract_date: null, start_date: null, remind_before: true, remind_on: null, intake_client_id: null, board_client_id: null }; caseFiles.push(f); }
   Object.assign(f, row);
   if ('start_date' in row) {
     reminders.filter((r) => r.case_id === f.id).forEach((r) => { r.status = 'cancelled'; });
     const rem = (date, months, recipient, kind) => { const d = new Date(date + 'T07:00:00Z'); d.setUTCMonth(d.getUTCMonth() + months); if (d > new Date()) reminders.push({ id: uid(), item_id: null, client_id: null, case_id: f.id, recipient, kind, send_at: d.toISOString(), text: 'תזכורת', status: 'pending' }); };
-    if (f.contract_date && f.remind_month) rem(f.contract_date, 1, 'avinatan', 'contract-month');
-    if (f.contract_date && f.remind_half) rem(f.contract_date, 6, 'avinatan', 'contract-half');
+    if (f.contract_date && f.remind_before) rem(f.contract_date, -2, 'avinatan', 'contract-before');
+    if (f.remind_on) rem(f.remind_on, 0, 'avinatan', 'contract-chosen');
     if (f.start_date) for (const r of ['avinatan', 'rafael']) rem(f.start_date, -1, r, 'start-month');
   }
   return { ...f };
 }
+export async function renameCase(id, sheet_name) { return patch(caseFiles, 'case_files', id, { sheet_name }); }
 export async function addCaseBank(row) { const b = { id: uid(), status: 'selected', note: null, requested_by: null, status_at: new Date().toISOString(), ...row }; caseBanks.push(b); return { ...b }; }
 export async function updateCaseBank(id, p) { return patch(caseBanks, 'case_banks', id, { ...p, status_at: new Date().toISOString(), ...(p.status === 'requested' ? { requested_by: me.display_name } : p.status === 'selected' ? { requested_by: null, note: null } : {}) }); }
 export async function deleteCaseBank(id) { caseBanks.splice(caseBanks.findIndex((b) => b.id === id), 1); }

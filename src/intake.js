@@ -68,7 +68,7 @@ function detail(c) {
   <div class="dhead"><div><h2>${esc(c.name)}</h2><div class="meta">${meta(c)}</div><div class="itags">${counts(p)}</div></div>${o.ringHtml(p)}</div>
   ${p.complete ? '<div class="i-ready">כל המסמכים תקינים. אפשר להכין מכתב מסכם.</div>' : ''}
   <div class="dactions">
-    ${c.archived ? '' : '<button class="link" data-i="move">העבר לשלב הבא</button>'}
+    ${c.archived ? '' : '<button class="link" data-i="move">העבר שלב</button>'}
     ${p.missing || p.bad ? `<button class="link" data-i="message">${o.I.send}הודעת השלמות ללקוח</button>` : ''}
     <button class="link" data-i="add-menu" aria-haspopup="true">${o.I.plus}הוספה לרשימה</button>
     <button class="link quiet" data-i="edit">ערוך פרטים</button>
