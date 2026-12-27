@@ -158,12 +158,12 @@ function viewClients() {
   const list = all.filter((c) => (!q || c.name.includes(q) || String(c.notes).includes(q)) && (S.mgr === 'הכל' || c.mgr === S.mgr) && (!sel || K.stationOf(c.stage) === sel)
     && (!S.urgent || c.urgent) && (!S.late || K.isLate(c, t)) && (!S.noOwner || !K.hasOwner(c))).sort(K.byStation);
   const kpi = (k, n, label, hot) => `<button class="k-kpi${hot ? ' hot' : ''}" type="button" data-kflag="${k}" aria-pressed="${k ? S[k] : !filtered()}"><b>${n}</b>${label}</button>`;
-  const station = (s) => `<button class="k-st" type="button" data-kstation="${s.id}" aria-pressed="${sel === s}" aria-label="תחנה ${s.id}: ${esc(s.name)}, ${count[s.id] || 0} תיקים"><i>${s.id}</i><b>${count[s.id] || 0}</b><span>${esc(s.name)}</span></button>`;
+  const station = (s) => `<button class="k-st" type="button" data-kstation="${s.id}" aria-pressed="${sel === s}" aria-label="שלב ${s.id}: ${esc(s.name)}, ${count[s.id] || 0} תיקים"><i>${s.id}</i><b>${count[s.id] || 0}</b><span>${esc(s.name)}</span></button>`;
   const side = (s) => `<button class="k-side" type="button" data-kstation="${s.id}" aria-pressed="${sel === s}">${esc(s.name)} <b>${count[s.id] || 0}</b></button>`;
   const chosen = [sel?.name, S.urgent && 'דחופים', S.late && 'תאריך ביצוע עבר', S.noOwner && 'בלי אחראי'].filter(Boolean).map((x) => ` · ${esc(x)}`).join('');
   return `<div class="k-kpis">${kpi('', all.length, 'תיקים פעילים')}${kpi('urgent', all.filter((c) => c.urgent).length, 'דחופים', true)}${kpi('late', all.filter((c) => K.isLate(c, t)).length, 'תאריך ביצוע עבר')}${kpi('noOwner', all.filter((c) => !K.hasOwner(c)).length, 'בלי אחראי')}</div>` +
-    errBox() + '<h2>המפעל <small>לחיצה על תחנה מציגה מי נמצא בה</small></h2>' +
-    `<div class="k-line" role="group" aria-label="תחנות המפעל">${K.STATIONS.map(station).join('')}</div>` +
+    errBox() + '<h2>תהליך המשכנתא <small>לחיצה על שלב מציגה מי נמצא בו</small></h2>' +
+    `<div class="k-line" role="group" aria-label="שלבי תהליך המשכנתא">${K.STATIONS.map(station).join('')}</div>` +
     `<div class="k-row k-sides"><span>בצד:</span>${side(K.SHELF)}${count.none ? side(K.NOWHERE) : ''}</div>` +
     (sel ? `<p class="k-info"><b>${esc(sel.name)}:</b> ${esc(sel.what)}${sel.next ? `<br><b>עוברים הלאה כש:</b> ${esc(sel.next)}.` : ''}</p>` : '') +
     `<div class="k-filters"><input id="kq" type="search" placeholder="חיפוש לפי שם או הערה" value="${esc(S.q)}" aria-label="חיפוש">` +

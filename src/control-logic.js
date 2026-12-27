@@ -84,9 +84,9 @@ export const STATIONS = [
   { id: 10, name: 'בוצע', keys: [10], what: 'שולחים הודעה ללקוח וסוגרים את יתרת שכר הטרחה.', next: 'ההודעה יצאה והיתרה טופלה' },
   { id: 11, name: 'אחרי ביצוע', keys: [14], what: 'שחרורים נוספים, שטרות ורישום בטאבו.', next: 'כל המשימות נסגרו' },
 ];
-export const SHELF = { id: 'shelf', name: 'פולואפ', keys: [20], what: 'לקוחות שנעצרו באמצע. כשהם חוזרים, מחזירים אותם לתחנה המתאימה.', next: '' };
+export const SHELF = { id: 'shelf', name: 'פולואפ', keys: [20], what: 'לקוחות שנעצרו באמצע. כשהם חוזרים, מחזירים אותם לשלב המתאים.', next: '' };
 // שלב שלא הכרנו לא נעלם: הוא מופיע ב"בלי תחנה".
-export const NOWHERE = { id: 'none', name: 'בלי תחנה', keys: [], what: 'השלב שכתוב בגיליון לא מוכר. צריך לבחור שלב מהרשימה.', next: '' };
+export const NOWHERE = { id: 'none', name: 'בלי שלב', keys: [], what: 'השלב שכתוב בגיליון לא מוכר. צריך לבחור שלב מהרשימה.', next: '' };
 export function stationOf(stage) {
   const k = stageKey(stage);
   return [...STATIONS, SHELF].find((s) => s.keys.includes(k)) || STATIONS.find((s) => s.word && String(stage).includes(s.word)) || NOWHERE;
