@@ -1,0 +1,31 @@
+/* איסוף מסמכים (PRD R39–R44) – תוספות קטנות לשפה של לוח הבטחונות. */
+.i-group { margin-top: 18px; }
+.i-group h3 { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; font-size: 20px; color: var(--purple); }
+.i-group h3 small { font-family: var(--body); font-weight: 600; font-size: 15px; color: var(--muted); }
+.i-group .list { margin-top: 6px; }
+.tag.i-missing { background: var(--soft); color: var(--navy); }
+.tag.i-check { background: #EDE6F3; color: var(--purple); }
+.tag.i-bad { background: #FDECEC; color: var(--danger); }
+.tag.i-stuck { background: #FFF1E6; color: #A34A0B; }
+button.tag[class*="i-"] { min-height: 44px; padding: 3px 12px; }
+.dhead .itags { margin-top: 8px; }
+.i-ready { margin-top: 10px; padding: 12px 16px; border-radius: 12px; background: var(--purple); color: #fff; font-weight: 700; }
+.i-arch { grid-column: 1 / -1; justify-self: start; }
+.add-row select { height: 46px; border: 1px solid var(--line); border-radius: 12px; padding: 0 10px; background: #fff; font-size: 16px; color: var(--navy); }
+.dlg textarea.i-msg { min-height: 300px; line-height: 1.5; }
+#i-people { display: grid; gap: 12px; }
+.i-person { border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin: 0; display: grid; gap: 10px; min-width: 0; }
+.i-pline { display: flex; gap: 8px; }
+.i-pline input { flex: 1; min-width: 0; }
+.i-pline input, .i-pline select { border: 1px solid #DCD6CF; border-radius: 12px; min-height: 46px; padding: 0 12px; background: #fff; font-size: 16px; color: var(--navy); }
+.tag.i-ok { background: var(--purple); color: #fff; }
+#iDetail .iside { flex-wrap: nowrap; max-width: none; }
+/* השם החדש ארוך יותר, ויש חמש לשוניות: במחשב הלשוניות בשורה משלהן */
+@media (min-width: 900px) {
+  .top { flex-wrap: wrap; row-gap: 8px; }
+  .brand h1 { font-size: 28px; white-space: nowrap; }
+  .navtabs { margin-bottom: -12px; }
+  .navtabs button { flex: 0 0 auto; }
+  .detail { top: 142px; max-height: calc(100vh - 160px); }
+}
+@media (max-width: 480px) { .brand img { display: none; } }
