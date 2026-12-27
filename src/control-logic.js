@@ -1,5 +1,14 @@
 // לוח הבקרה: חישובים בלי מסך (הועבר מ-Index.html של האפליקציה של גוגל, אותה התנהגות).
-// data = מה ש-getData בשער מחזיר: a (עמודות A–H), b (J–R), pending, requests, system, messages, hides, meetings.
+// data = מה ש-getData בשער מחזיר: a, b (שדות התיק), pending, requests, system, messages, hides, meetings.
+// layout 2 = השער מאתר עמודות לפי כותרת. בלי layout = השער הישן, שקורא לפי מיקום (A–H, J–R):
+// אז מסדרים כאן לפי הגיליון של היום. תאריך הביצוע (עמודה I) לא מגיע, ולכן אי אפשר לשנות אותו מהאתר.
+export function normalize(data) {
+  if (!data || data.layout === 2) return data;
+  const a = data.a.map((r) => [...r.slice(0, 7), '']); // H היא תעודת זהות – לא נשמרת באתר
+  const b = data.b.map((x) => ['', '', ...x.slice(0, 7).map((v) => v || '')]);
+  return { ...data, a, b };
+}
+export const canEditExec = (data) => data?.layout === 2;
 
 const LETTER = { 'א': 1, 'ב': 2, 'ג': 3, 'ד': 4, 'ה': 5, 'ו': 6, 'ז': 7, 'ח': 8, 'ט': 9, 'י': 10, 'כ': 20, 'ל': 30 };
 export function stageKey(s) {
@@ -54,12 +63,44 @@ export function clients(data) {
       row: i + 2, name, claude: String(r[1] || '').trim(), stage, deal: r[3] || '', notes: r[4] || '', prio, urgent: prio === 'דחוף',
       mgrRaw: r[6] || '', mgr: cleanMgr(r[6]), op: cleanMgr(r[7]), ruchami: b[0] || '', exec: parseDate(b[1]), execRaw: b[1] || '', expiry: b[2] || '',
       submitted: b[4] || '', bankClosed: b[5] || '', insurance: b[6] || '', claudeDocs: b[7] || '', mortgageExec: b[8] || '',
+      due: parseDate(b[1]) || parseDate(b[8]), dueRaw: (parseDate(b[1]) ? b[1] : b[8]) || '',
     });
   });
   return out;
 }
 
-export const lateKey = (c) => `late|${c.name}|${c.execRaw}`;
+// ===== המפעל: התחנות לפי השלב בגיליון (PRD R45–R48) =====
+// keys = המספר של האות בתחילת השלב (א=1 … כ=20).
+export const STATIONS = [
+  { id: 1, name: 'הקמה', keys: [4, 17], what: 'מקימים תיקייה, סמארט, קישור חתימה והודעת פתיחה.', next: 'הכול הוקם וההודעה ללקוח מוכנה' },
+  { id: 2, name: 'איסוף מסמכים', keys: [5, 6], what: 'מתייקים, בודקים ומכינים הודעת השלמות.', next: 'כל המסמכים תקינים והלקוח חתם' },
+  { id: 3, name: 'אישור עקרוני', keys: [7, 8], what: 'מכינים מכתב מסכם ומגישים לבנקים.', next: 'האישור תויק, עם סכום ותוקף' },
+  { id: 4, name: 'חוזה', keys: [9], what: 'מחכים שהלקוח יחתום על חוזה.', next: 'החוזה החתום תויק ונבדק' },
+  { id: 5, name: 'פגישה עם אבינתן', keys: [11, 18], what: 'קובעים פגישה ומסכמים אותה.', next: 'הסיכום מוכן' },
+  { id: 6, name: 'ממתינים להתחלה', keys: [12, 19], what: 'מחכים לתאריך שבו מתחילים.', next: 'התאריך הגיע והניירת חודשה' },
+  { id: 7, name: 'משא ומתן', keys: [2], what: 'משווים הצעות מהבנקים.', next: 'נבחרו בנק ותמהיל' },
+  { id: 8, name: 'בטחונות', keys: [1], word: 'שמאות', what: 'אוספים את מה שהבנק ביקש, בלשונית "בטחונות".', next: 'כל השורות בלוח הבטחונות מסומנות' },
+  { id: 9, name: 'בחינה', keys: [3], what: 'הבנק בודק את התיק.', next: 'הבנק ביצע, והסכום תואם להוראות החתומות' },
+  { id: 10, name: 'בוצע', keys: [10], what: 'שולחים הודעה ללקוח וסוגרים את יתרת שכר הטרחה.', next: 'ההודעה יצאה והיתרה טופלה' },
+  { id: 11, name: 'אחרי ביצוע', keys: [14], what: 'שחרורים נוספים, שטרות ורישום בטאבו.', next: 'כל המשימות נסגרו' },
+];
+export const SHELF = { id: 'shelf', name: 'פולואפ', keys: [20], what: 'לקוחות שנעצרו באמצע. כשהם חוזרים, מחזירים אותם לתחנה המתאימה.', next: '' };
+// שלב שלא הכרנו לא נעלם: הוא מופיע ב"בלי תחנה".
+export const NOWHERE = { id: 'none', name: 'בלי תחנה', keys: [], what: 'השלב שכתוב בגיליון לא מוכר. צריך לבחור שלב מהרשימה.', next: '' };
+export function stationOf(stage) {
+  const k = stageKey(stage);
+  return [...STATIONS, SHELF].find((s) => s.keys.includes(k)) || STATIONS.find((s) => s.word && String(stage).includes(s.word)) || NOWHERE;
+}
+export const stationById = (id) => [...STATIONS, SHELF, NOWHERE].find((s) => String(s.id) === String(id));
+const order = (s) => (s.id === 'shelf' ? 90 : s.id === 'none' ? 99 : s.id);
+export const byStation = (x, y) => order(stationOf(x.stage)) - order(stationOf(y.stage)) || y.urgent - x.urgent || x.name.localeCompare(y.name, 'he');
+// "ממתינים" ו"משימות כלליות" בעמודת מנהל התיק הם לא אדם
+export const hasOwner = (c) => !!c.mgr && !/ממתינ|משימות|כללי/.test(c.mgr);
+export const isContractorLoan = (c) => /הלוואת קבלן/.test(`${c.stage} ${c.deal} ${c.notes}`);
+// אחרי הביצוע (תחנות 10–11) תאריך שעבר הוא תקין
+export const isLate = (c, today) => !!c.due && c.due < today && ![10, 11].includes(stationOf(c.stage).id);
+
+export const lateKey = (c) => `late|${c.name}|${c.dueRaw}`;
 // "להוריד מהרשימה": לכל אדם בנפרד, ועד שהשלב של התיק משתנה.
 export const clientKey = (c, viewAs) => `client|${viewAs}|${c.name}|${c.stage}`;
 
@@ -72,7 +113,7 @@ export function waitingParts(data, me, gone = {}, today = new Date()) {
   cs = cs.filter((c) => !hidden(clientKey(c, me)));
   const urgent = cs.filter((c) => c.urgent && c.mgr === me);
   const halted = me === 'אבינתן' ? cs.filter((c) => c.claude.includes('⏸')) : [];
-  const late = cs.filter((c) => c.exec && c.exec < today && c.mgr === me && !/^י\s*-|^יד/.test(c.stage) && !hidden(lateKey(c)));
+  const late = cs.filter((c) => isLate(c, today) && c.mgr === me && !hidden(lateKey(c)));
   const meeting = me === 'אבינתן' ? cs.filter((c) => c.stage.indexOf('יא') === 0) : [];
   return { mine, urgent, halted, late, meeting, off, total: mine.length + urgent.length + halted.length + late.length };
 }

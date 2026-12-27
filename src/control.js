@@ -22,7 +22,7 @@ const store = { get: (k) => { try { return localStorage.getItem('lb-' + k); } ca
 const $ = (id) => document.getElementById(id);
 const today = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
 
-const S = { me: '', viewAs: '', tab: 'waiting', q: '', mgr: 'הכל', stage: '', urgent: false, data: null, err: '', openRow: null, gone: {}, loading: false, tk: '', tkc: '', noteOpen: {}, shot: null, meetOpen: false };
+const S = { me: '', viewAs: '', tab: 'waiting', q: '', mgr: 'הכל', station: '', urgent: false, late: false, noOwner: false, data: null, err: '', openRow: null, gone: {}, loading: false, tk: '', tkc: '', noteOpen: {}, shot: null, meetOpen: false };
 let root = null, opts = null, dlg = null, timer = null;
 
 const clients = () => K.clients(S.data);
@@ -51,7 +51,7 @@ export async function load() {
   S.loading = true;
   try {
     const d = await opts.call('getData', []);
-    S.data = d; S.err = ''; S.me = d.me;
+    S.data = K.normalize(d); S.err = ''; S.me = d.me;
     if (!S.viewAs) S.viewAs = store.get('view') || d.me;
     for (const id of Object.keys(S.gone)) if (!d.pending.some((p) => p.id === id)) delete S.gone[id];
   } catch (e) {
@@ -74,18 +74,19 @@ function insCard({ item, client, kind }) {
 }
 
 // ===== תצוגות =====
+const stationTag = (c) => { const s = K.stationOf(c.stage); return s === K.NOWHERE ? c.stage : s === K.SHELF ? s.name : `${s.id}. ${s.name}`; };
 function clientCard(c, why, canHide) {
-  const late = c.exec && c.exec < today();
+  const late = K.isLate(c, today());
   return `<div class="k-card k-pick" data-krow="${c.row}" tabindex="0" role="button">` +
     `<div class="k-row"><span class="k-name">${esc(c.name)}</span>${c.urgent ? '<span class="k-tag hot">דחוף</span>' : ''}${late ? '<span class="k-tag late">תאריך ביצוע עבר</span>' : ''}` +
-    `<span class="k-tag">${esc(c.stage)}</span>${c.mgr ? `<span class="k-tag">${esc(c.mgr)}</span>` : ''}${c.claude ? `<span class="k-tag">${esc(c.claude)}</span>` : ''}` +
+    `<span class="k-tag st">${esc(stationTag(c))}</span>${K.isContractorLoan(c) ? '<span class="k-tag">הלוואת קבלן</span>' : ''}${K.hasOwner(c) ? `<span class="k-tag">${esc(c.mgr)}</span>` : '<span class="k-tag warn">בלי אחראי</span>'}${c.claude && !c.claude.includes('איסוף מסמכים') ? `<span class="k-tag">${esc(c.claude)}</span>` : ''}` +
     (canHide ? `<button class="k-hide" type="button" data-khide="${c.row}" aria-label="להוריד את ${esc(c.name)} מהרשימה">להוריד מהרשימה</button>` : '') + '</div>' +
     (why ? `<p class="k-note">${esc(why)}</p>` : c.notes ? `<p class="k-note">${esc(String(c.notes).slice(0, 220))}</p>` : '') + '</div>';
 }
 function lateCard(c) {
-  return `<div class="k-card"><div class="k-row"><button class="k-name k-link" type="button" data-krow="${c.row}">${esc(c.name)}</button><span class="k-tag late">תאריך ביצוע: ${esc(c.execRaw)}</span><span class="k-tag">${esc(c.stage)}</span></div>` +
-    `<div class="k-late-edit"><input type="date" id="kld-${c.row}" value="${K.toInputDate(c.exec)}" aria-label="תאריך ביצוע חדש">` +
-    `<button class="k-btn pur" type="button" data-klatesave="${c.row}">עדכן תאריך</button>` +
+  return `<div class="k-card"><div class="k-row"><button class="k-name k-link" type="button" data-krow="${c.row}">${esc(c.name)}</button><span class="k-tag late">תאריך ביצוע: ${esc(c.dueRaw)}</span><span class="k-tag st">${esc(stationTag(c))}</span></div>` +
+    '<div class="k-late-edit">' + (K.canEditExec(S.data) ? `<input type="date" id="kld-${c.row}" value="${K.toInputDate(c.due)}" aria-label="תאריך ביצוע חדש">` +
+    `<button class="k-btn pur" type="button" data-klatesave="${c.row}">עדכן תאריך</button>` : '<span class="k-sub" style="margin:0">את התאריך משנים כרגע רק בגיליון.</span>') +
     `<button class="k-btn alt" type="button" data-klatehide="${c.row}">ראיתי, להסתיר</button></div></div>`;
 }
 function noteBox(p) {
@@ -151,25 +152,28 @@ function viewWaiting() {
 function viewClients() {
   const all = clients();
   if (!all.length) return S.err ? errBox() : '<p class="k-sub">טוען את תיקי הלקוחות מהגיליון…</p>';
-  const counts = {}; all.forEach((c) => { counts[c.stage] = (counts[c.stage] || 0) + 1; });
-  const stages = Object.keys(counts).sort((x, y) => K.stageKey(x) - K.stageKey(y) || x.localeCompare(y, 'he'));
-  const max = Math.max(...stages.map((s) => counts[s]));
+  const count = {}; all.forEach((c) => { const { id } = K.stationOf(c.stage); count[id] = (count[id] || 0) + 1; });
   const mgrs = [...new Set(all.map((c) => c.mgr).filter(Boolean))].sort((x, y) => x.localeCompare(y, 'he'));
-  const q = S.q.trim(), t = today();
-  const list = all.filter((c) => (!q || c.name.includes(q) || String(c.notes).includes(q)) && (S.mgr === 'הכל' || c.mgr === S.mgr) && (!S.stage || c.stage === S.stage) && (!S.urgent || c.urgent))
-    .sort((x, y) => K.stageKey(x.stage) - K.stageKey(y.stage) || (y.urgent - x.urgent) || x.name.localeCompare(y.name, 'he'));
-  const urgentN = all.filter((c) => c.urgent).length, lateN = all.filter((c) => c.exec && c.exec < t).length;
-  const meetStage = stages.find((s) => s.indexOf('יא') === 0);
-  return `<div class="k-kpis"><div class="k-kpi"><b>${all.length}</b>תיקים פעילים</div><div class="k-kpi hot"><b>${urgentN}</b>דחופים</div><div class="k-kpi"><b>${lateN}</b>תאריך ביצוע עבר</div><div class="k-kpi"><b>${counts[meetStage] || 0}</b>ממתינים לפגישה עם אבינתן</div></div>` +
-    errBox() + '<h2>איפה התיקים עומדים <small>לחץ על שלב כדי לסנן</small></h2>' +
-    '<div class="k-stages">' + stages.map((s) => `<button class="k-stage" type="button" data-kstage="${esc(s)}" aria-pressed="${S.stage === s}"><span>${esc(s)}</span><span class="k-bar" style="width:${Math.max(4, counts[s] / max * 100)}%"></span><b>${counts[s]}</b></button>`).join('') + '</div>' +
+  const q = S.q.trim(), t = today(), sel = K.stationById(S.station);
+  const list = all.filter((c) => (!q || c.name.includes(q) || String(c.notes).includes(q)) && (S.mgr === 'הכל' || c.mgr === S.mgr) && (!sel || K.stationOf(c.stage) === sel)
+    && (!S.urgent || c.urgent) && (!S.late || K.isLate(c, t)) && (!S.noOwner || !K.hasOwner(c))).sort(K.byStation);
+  const kpi = (k, n, label, hot) => `<button class="k-kpi${hot ? ' hot' : ''}" type="button" data-kflag="${k}" aria-pressed="${k ? S[k] : !filtered()}"><b>${n}</b>${label}</button>`;
+  const station = (s) => `<button class="k-st" type="button" data-kstation="${s.id}" aria-pressed="${sel === s}" aria-label="תחנה ${s.id}: ${esc(s.name)}, ${count[s.id] || 0} תיקים"><i>${s.id}</i><b>${count[s.id] || 0}</b><span>${esc(s.name)}</span></button>`;
+  const side = (s) => `<button class="k-side" type="button" data-kstation="${s.id}" aria-pressed="${sel === s}">${esc(s.name)} <b>${count[s.id] || 0}</b></button>`;
+  const chosen = [sel?.name, S.urgent && 'דחופים', S.late && 'תאריך ביצוע עבר', S.noOwner && 'בלי אחראי'].filter(Boolean).map((x) => ` · ${esc(x)}`).join('');
+  return `<div class="k-kpis">${kpi('', all.length, 'תיקים פעילים')}${kpi('urgent', all.filter((c) => c.urgent).length, 'דחופים', true)}${kpi('late', all.filter((c) => K.isLate(c, t)).length, 'תאריך ביצוע עבר')}${kpi('noOwner', all.filter((c) => !K.hasOwner(c)).length, 'בלי אחראי')}</div>` +
+    errBox() + '<h2>המפעל <small>לחיצה על תחנה מציגה מי נמצא בה</small></h2>' +
+    `<div class="k-line" role="group" aria-label="תחנות המפעל">${K.STATIONS.map(station).join('')}</div>` +
+    `<div class="k-row k-sides"><span>בצד:</span>${side(K.SHELF)}${count.none ? side(K.NOWHERE) : ''}</div>` +
+    (sel ? `<p class="k-info"><b>${esc(sel.name)}:</b> ${esc(sel.what)}${sel.next ? `<br><b>עוברים הלאה כש:</b> ${esc(sel.next)}.` : ''}</p>` : '') +
     `<div class="k-filters"><input id="kq" type="search" placeholder="חיפוש לפי שם או הערה" value="${esc(S.q)}" aria-label="חיפוש">` +
     `<select id="kmgr" aria-label="מנהל תיק"><option>הכל</option>${mgrs.map((m) => `<option ${S.mgr === m ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select>` +
-    `<label class="k-chk"><input id="kurg" type="checkbox" ${S.urgent ? 'checked' : ''}> רק דחופים</label>` +
-    (S.stage || S.q || S.mgr !== 'הכל' || S.urgent ? '<button class="k-btn alt" id="kclr" type="button">נקה סינון</button>' : '') + '</div>' +
-    `<p class="k-sub">${list.length} תיקים${S.stage ? ` בשלב "${esc(S.stage)}"` : ''}</p>` +
-    (list.map((c) => clientCard(c)).join('') || '<div class="k-empty">לא נמצאו תיקים.</div>');
+    (filtered() ? '<button class="k-btn alt" id="kclr" type="button">הצג את כולם</button>' : '') + '</div>' +
+    `<p class="k-sub">${list.length === 1 ? 'תיק אחד' : `${list.length} תיקים`}${chosen}</p>` +
+    (list.map((c) => clientCard(c)).join('') || '<div class="k-empty">אין כאן תיקים כרגע.</div>');
 }
+const filtered = () => !!(S.station || S.q || S.mgr !== 'הכל' || S.urgent || S.late || S.noOwner);
+const clearFilters = () => Object.assign(S, { station: '', q: '', mgr: 'הכל', urgent: false, late: false, noOwner: false });
 function viewSystem() {
   const pc = K.pcState(S.data?.system), byName = {};
   (S.data?.system || []).forEach((t) => { if (t.id !== 'heartbeat') byName[t.name] = t; });
@@ -213,8 +217,8 @@ function clientDialog(c) {
   const reqs = S.data.requests.filter((r) => Number(r.row) === c.row && r.client === c.name).sort((x, y) => String(y.at).localeCompare(String(x.at)));
   const f = (k, v) => (v ? `<dt>${k}</dt><dd>${esc(v)}</dd>` : '');
   const msg = S.data.messages.filter((m) => m.client === c.name).sort((x, y) => String(y.at).localeCompare(String(x.at)))[0];
-  return `<h3>${esc(c.name)}</h3><div class="k-row">${c.urgent ? '<span class="k-tag hot">דחוף</span>' : ''}<span class="k-tag">${esc(c.stage)}</span></div>` +
-    `<dl>${f('מתפעלת', c.op)}${f('סוג עסקה', c.deal)}${f('עדכון מסמכים מקלוד', c.claudeDocs)}${f('הוגשו לבנקים', c.submitted)}${f('איזה בנק נסגר', c.bankClosed)}${f('תוקף אישור', c.expiry)}${f('ביטוח', c.insurance)}${f('הערות לרוחמי', c.ruchami)}</dl>` +
+  return `<h3>${esc(c.name)}</h3><div class="k-row">${c.urgent ? '<span class="k-tag hot">דחוף</span>' : ''}<span class="k-tag st">${esc(stationTag(c))}</span></div>` +
+    `<dl>${f('תאריך ביצוע משכנתא', c.mortgageExec)}${f('מתפעלת', c.op)}${f('סוג עסקה', c.deal)}${f('עדכון מסמכים מקלוד', c.claudeDocs)}${f('הוגשו לבנקים', c.submitted)}${f('איזה בנק נסגר', c.bankClosed)}${f('תוקף אישור', c.expiry)}${f('ביטוח', c.insurance)}${f('הערות לרוחמי', c.ruchami)}</dl>` +
     meetingsBox(c) +
     (msg ? `<h2>הודעה מוכנה ללקוח <small>${esc(K.since(msg.at))}</small></h2><div class="k-card k-text">${esc(msg.text)}</div><button class="k-btn" type="button" data-kmsg="${esc(msg._row)}">העתק הודעה</button>` : '') +
     '<h2>לשנות בתיק</h2><div class="k-form">' +
@@ -222,7 +226,7 @@ function clientDialog(c) {
       `<label for="kfC">שלב</label><select id="kfC">${optionsFor('C', c.stage, distinct('C'))}</select>` +
       `<label for="kfF">תיעדוף יומי</label><select id="kfF">${optionsFor('F', c.prio, distinct('F'))}</select>` +
       `<label for="kfG">מנהל תיק</label><select id="kfG">${optionsFor('G', String(c.mgrRaw).trim(), distinct('G'))}</select>` +
-      `<label for="kfK">תאריך ביצוע</label><input id="kfK" type="date" value="${K.toInputDate(c.exec)}">` +
+      (K.canEditExec(S.data) ? `<label for="kfK">תאריך ביצוע</label><input id="kfK" type="date" value="${K.toInputDate(c.exec)}">` : '<label>תאריך ביצוע</label><span>משנים כרגע רק בגיליון</span>') +
       `<label for="kfE">הערות</label><textarea id="kfE">${esc(c.notes)}</textarea>` +
     '</div><div class="k-row" style="margin-top:10px"><button class="k-btn pur" id="ksave" type="button">שמור בגיליון</button></div>' +
     '<h2>מה לעשות?</h2><p class="k-info">לוחצים על פעולה, וקלוד מבצע אותה בסבב הבא של המחשב הנייח. שליחה החוצה תחכה לאישור שלך בצ\'אט של Claude.</p>' +
@@ -252,8 +256,9 @@ function setLocal(row, col, v) {
 }
 function saveClient() {
   const c = byRow(S.openRow); if (!c) return;
-  const now = { B: $('kfB').value, C: $('kfC').value, F: $('kfF').value, G: $('kfG').value, E: $('kfE').value, K: K.toSheetDate($('kfK').value) };
-  const was = { B: c.claude, C: c.stage, F: c.prio, G: String(c.mgrRaw).trim(), E: String(c.notes), K: c.exec ? K.toSheetDate(K.toInputDate(c.exec)) : '' };
+  const now = { B: $('kfB').value, C: $('kfC').value, F: $('kfF').value, G: $('kfG').value, E: $('kfE').value };
+  const was = { B: c.claude, C: c.stage, F: c.prio, G: String(c.mgrRaw).trim(), E: String(c.notes) };
+  if ($('kfK')) { now.K = K.toSheetDate($('kfK').value); was.K = c.exec ? K.toSheetDate(K.toInputDate(c.exec)) : ''; }
   const ch = {}; for (const k of Object.keys(now)) if (now[k] !== was[k]) ch[k] = now[k];
   if (!Object.keys(ch).length) { toast('לא שינית כלום'); return; }
   const btn = $('ksave'); btn.disabled = true; btn.textContent = 'שומר…';
@@ -318,8 +323,9 @@ function onClick(e) {
   const t = e.target.closest('button,[data-krow]'); if (!t || !(root.contains(t) || dlg.contains(t))) return;
   const ds = t.dataset;
   if (ds.kme) { S.viewAs = ds.kme; store.set('view', S.viewAs); render(); }
-  else if (ds.kstage !== undefined) { S.stage = S.stage === ds.kstage ? '' : ds.kstage; render(); }
-  else if (t.id === 'kclr') { S.stage = ''; S.q = ''; S.mgr = 'הכל'; S.urgent = false; render(); }
+  else if (ds.kstation !== undefined) { S.station = S.station === ds.kstation ? '' : ds.kstation; render(); root.querySelector(`[data-kstation="${ds.kstation}"]`)?.focus({ preventScroll: true }); }
+  else if (ds.kflag !== undefined) { if (ds.kflag) S[ds.kflag] = !S[ds.kflag]; else clearFilters(); render(); root.querySelector(`[data-kflag="${ds.kflag}"]`)?.focus({ preventScroll: true }); }
+  else if (t.id === 'kclr') { clearFilters(); render(); }
   else if (t.id === 'kxbtn') dlg.close();
   else if (t.id === 'ksave') saveClient();
   else if (t.id === 'ktkSend') sendTask();
@@ -362,7 +368,7 @@ export function mountControl(el, o) {
     root.addEventListener('click', onClick);
     root.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.dataset?.krow && e.target.classList.contains('k-card')) { e.preventDefault(); openClient(+e.target.dataset.krow); } });
     root.addEventListener('input', (e) => { if (e.target.id === 'kq') { S.q = e.target.value; render(); } else if (e.target.id === 'ktk') S.tk = e.target.value; else if (e.target.id === 'ktkc') S.tkc = e.target.value; });
-    root.addEventListener('change', (e) => { if (e.target.id === 'kmgr') { S.mgr = e.target.value; render(); } else if (e.target.id === 'kurg') { S.urgent = e.target.checked; render(); } else if (e.target.id === 'ktkf') { readShot(e.target.files?.[0]); e.target.value = ''; } });
+    root.addEventListener('change', (e) => { if (e.target.id === 'kmgr') { S.mgr = e.target.value; render(); } else if (e.target.id === 'ktkf') { readShot(e.target.files?.[0]); e.target.value = ''; } });
     root.addEventListener('toggle', (e) => { if (e.target.id === 'kmeetBox') S.meetOpen = e.target.open; }, true);
   }
 }
