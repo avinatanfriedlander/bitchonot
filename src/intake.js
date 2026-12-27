@@ -3,7 +3,7 @@
 import * as N from './intake-logic.js';
 
 let o = null;            // הכלים שמגיעים מ-ui.js
-const V = { sel: null, archive: false, open: false, listY: 0, add: false };
+const V = { sel: null, archive: false, open: false, listY: 0, add: false, filter: null };
 const esc = (v) => o.esc(v);
 const S = () => o.S;
 const docsOf = (id) => S().intake_docs.filter((d) => d.client_id === id);
@@ -21,22 +21,23 @@ export function show(view) {
 export function render() {
   if (!el('iStats')) return;
   const active = S().intake_clients.filter((c) => !c.archived);
-  const ready = active.filter((c) => N.progress(docsOf(c.id)).complete).length;
-  const stuck = active.filter((c) => N.isStuck(c, docsOf(c.id))).length;
-  el('iStats').innerHTML = `<div class="stat"><b>${active.length}</b><span>באיסוף מסמכים</span></div>
-    <div class="stat"><b>${ready}</b><span>מוכנים למכתב מסכם</span></div>
-    <div class="stat" title="לא הגיע מסמך חדש כבר ${N.STUCK_DAYS} ימים או יותר"><b>${stuck}</b><span>לקוחות תקועים</span></div>`;
+  const is = { ready: (c) => N.progress(docsOf(c.id)).complete, stuck: (c) => N.isStuck(c, docsOf(c.id)) };
+  const stat = (k, n, label, title) => `<button class="stat" data-i="filter" data-id="${k}" aria-pressed="${!V.archive && (V.filter || '') === k}" title="${title}"><b>${n}</b><span>${label}</span></button>`;
+  el('iStats').innerHTML = stat('', active.length, 'באיסוף מסמכים', 'הצגת כל הלקוחות')
+    + stat('ready', active.filter(is.ready).length, 'מוכנים למכתב מסכם', 'הצגת מי שכל המסמכים שלו תקינים')
+    + stat('stuck', active.filter(is.stuck).length, 'לקוחות תקועים', `הצגת מי שלא הגיע ממנו מסמך חדש ${N.STUCK_DAYS} ימים או יותר`);
   const archived = S().intake_clients.length - active.length;
   el('iBanners').innerHTML = [
     V.archive ? '<div class="banner">מציג לקוחות שסיימו איסוף<button class="btn" data-i="archive-view">חזרה לאיסוף</button></div>' : '',
+    V.filter ? `<div class="banner">${V.filter === 'stuck' ? `מציג רק לקוחות שלא הגיע מהם מסמך חדש ${N.STUCK_DAYS} ימים או יותר` : 'מציג רק לקוחות שמוכנים למכתב מסכם'}<button class="btn" data-i="filter" data-id="">הצג את כולם</button></div>` : '',
     S().live === 'down' ? '<div class="banner warn">העדכון בלייב נותק. מנסה להתחבר מחדש…</div>' : '',
     o.demo ? '<div class="banner warn">מצב הדגמה במחשב המקומי – הנתונים לדוגמה ולא נשמרים</div>' : '',
   ].join('');
   const q = S().q.trim();
-  const list = N.sortIntake(S().intake_clients.filter((c) => !!c.archived === V.archive && (!q || c.name.includes(q) || people(c).some((p) => p.name.includes(q)))), docsOf);
+  const list = N.sortIntake(S().intake_clients.filter((c) => !!c.archived === V.archive && (!V.filter || is[V.filter](c)) && (!q || c.name.includes(q) || people(c).some((p) => p.name.includes(q)))), docsOf);
   if (V.sel && !client(V.sel)) V.sel = null;
   if (!V.sel && list.length && !o.narrow()) V.sel = list[0].id;
-  el('iCards').innerHTML = (list.length ? list.map(card).join('') : `<div class="empty"><p>${q ? `לא נמצא לקוח בשם "${esc(q)}".` : V.archive ? 'עוד אין לקוחות שסיימו איסוף.' : 'אין כרגע לקוחות באיסוף מסמכים.'}</p></div>`)
+  el('iCards').innerHTML = (list.length ? list.map(card).join('') : `<div class="empty"><p>${q ? `לא נמצא לקוח בשם "${esc(q)}".` : V.filter === 'stuck' ? 'אין כרגע לקוחות תקועים.' : V.filter === 'ready' ? 'עוד אין לקוחות שמוכנים למכתב מסכם.' : V.archive ? 'עוד אין לקוחות שסיימו איסוף.' : 'אין כרגע לקוחות באיסוף מסמכים.'}</p></div>`)
     + (!V.archive && archived ? `<button class="link quiet i-arch" data-i="archive-view">סיימו איסוף (${archived})</button>` : '');
   const c = client(V.sel), d = el('iDetail');
   const typed = el('i-new')?.value, focused = document.activeElement?.id === 'i-new';
@@ -218,7 +219,7 @@ export function newClient() {
     const docs = N.buildDocs(list, { joint: f.joint.checked, mortgage: f.mortgage.checked, privateClient: f.priv.checked, property: f.querySelector('[name=prop]:checked')?.value });
     const id = await o.db.createIntake({ name, manager: f.manager.value, deal_type: f.deal.value, notes: f.notes.value, people: list, docs });
     await o.reload();
-    Object.assign(V, { sel: id, archive: false, open: true, add: false }); render();
+    Object.assign(V, { sel: id, archive: false, open: true, add: false, filter: null }); render();
     o.toast(`נפתחה רשימה עם ${docs.length} מסמכים`);
   });
   d.addEventListener('click', (e) => {
@@ -272,7 +273,8 @@ function onClick(e) {
   switch (b.dataset.i) {
     case 'select': if (o.narrow()) V.listY = scrollY; Object.assign(V, { sel: id, open: true, add: false }); render(); if (o.narrow()) scrollTo(0, 0); return;
     case 'back': V.open = false; render(); scrollTo(0, V.listY); return;
-    case 'archive-view': Object.assign(V, { archive: !V.archive, sel: null, open: false }); return render();
+    case 'archive-view': Object.assign(V, { archive: !V.archive, sel: null, open: false, filter: null }); return render();
+    case 'filter': Object.assign(V, { filter: id && id !== V.filter ? id : null, archive: false, sel: null, open: false, add: false }); render(); el('iStats').querySelector(`[data-id="${id}"]`)?.focus(); return;
     case 'toggle': return toggle(id);
     case 'status': return statusDialog(d);
     case 'menu': return docMenu(b, d);
