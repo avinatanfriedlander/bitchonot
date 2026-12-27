@@ -44,3 +44,10 @@ button.stat:focus-visible { outline-offset: -3px; }
 .login .brand img { width: auto; max-width: none; margin: 0; }
 @media (max-width: 899px) { .top .brand { --h: 26px; } }
 @media (min-width: 900px) { .top .brand { --h: 48px; } }
+
+/* תגית האחראי וכפתורי הסינון (R66) */
+.tag.own { vertical-align: middle; font-family: var(--body); font-size: 14px; font-weight: 700; background: var(--soft); color: var(--navy); }
+.tag.own.own-r { background: #642D90; color: #fff; }
+.tag.own.own-a { background: #FBAB18; color: #2D3683; }
+#iOwners { margin: 16px 16px 0; }
+@media (min-width: 900px) { #iOwners { margin: 20px 28px 0; } }

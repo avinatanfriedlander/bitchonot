@@ -247,3 +247,19 @@ button.k-kpi[aria-pressed=true] { border-color: var(--purple); box-shadow: inset
 .k-stage i { height: 14px; border-radius: 99px; background: var(--bar); }
 .k-stage b { font-family: var(--head); font-size: 20px; color: var(--purple); text-align: end; }
 @media (max-width: 600px) { .k-stages { padding: 8px; } .k-stage { grid-template-columns: minmax(0, 9.5em) minmax(0, 1fr) 1.8em; gap: 8px; font-size: 16px; } }
+
+/* צבע קבוע לכל אחראי (R66): רפאל סגול, אבינתן צהוב */
+.k-tag.own-r { background: #642D90; color: #fff; }
+.k-tag.own-a { background: #FBAB18; color: #2D3683; }
+:is(.ctl, .k-dlg) select.k-own:is(.own-r, .own-a) { width: 92px; min-height: 30px; height: 30px; padding: 0 10px; border-radius: 8px; border-color: transparent; background-image: none; font-weight: 700; text-align: center; text-align-last: center; appearance: none; }
+:is(.ctl, .k-dlg) select.k-own.own-r, :is(.ctl, .k-dlg) select.k-own.own-r:hover { background-color: #642D90; color: #fff; }
+:is(.ctl, .k-dlg) select.k-own.own-a, :is(.ctl, .k-dlg) select.k-own.own-a:hover { background-color: #FBAB18; color: #2D3683; }
+.k-own option { background: #fff; color: #2D3683; }
+.own-seg { display: flex; flex-wrap: wrap; gap: 8px; }
+.own-seg button { min-height: 46px; padding: 0 18px; border: 1px solid #DCD6CF; border-radius: 12px; background: #fff; color: var(--navy); font: inherit; font-size: 16px; font-weight: 700; cursor: pointer; }
+.own-seg button small { font-weight: 600; font-size: 14px; }
+.own-seg button:hover { background: #F7F3FA; }
+.own-seg button[aria-pressed=true] { background: var(--navy); border-color: var(--navy); color: #fff; }
+.own-seg button.own-r[aria-pressed=true] { background: #642D90; border-color: #642D90; }
+.own-seg button.own-a[aria-pressed=true] { background: #FBAB18; border-color: #FBAB18; color: #2D3683; }
+@media (max-width: 899px) { .k-li .k-own:is(.own-r, .own-a) { margin-inline-start: 0; } :is(.ctl, .k-dlg) select.k-own:is(.own-r, .own-a) { min-height: 36px; height: 36px; } }
