@@ -62,20 +62,7 @@ button.k-kpi[aria-pressed=true] { border-color: var(--purple); box-shadow: inset
 .k-tag.st { background: var(--purple); color: #fff; }
 .k-tag.warn { background: #fff; color: #A8430A; box-shadow: inset 0 0 0 1px var(--orange); }
 
-/* המפעל: 11 תחנות בשורה אחת במחשב, בשלושה טורים בטלפון */
-.k-line { display: grid; grid-template-columns: repeat(11, minmax(0, 1fr)); gap: 6px; }
-.k-st { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 4px; border: 1px solid var(--line); border-radius: 12px; background: #fff; box-shadow: var(--shadow); color: var(--navy); font: inherit; }
-.k-st i { font-style: normal; font-size: 13px; color: var(--muted); }
-.k-st b { font-family: var(--head); font-size: 28px; line-height: 1; color: var(--purple); }
-.k-st span { font-size: 14px; line-height: 1.2; text-align: center; min-height: 2.4em; display: flex; align-items: center; }
-.k-st:hover, .k-side:hover { border-color: var(--purple); }
-.k-st[aria-pressed=true], .k-side[aria-pressed=true] { background: var(--purple); border-color: var(--purple); color: #fff; }
-.k-st[aria-pressed=true] :is(b, i), .k-side[aria-pressed=true] b { color: #fff; }
-.k-sides { margin: 10px 0; color: var(--muted); }
-.k-side { border: 1px solid var(--line); border-radius: 12px; background: #fff; color: var(--navy); padding: 6px 14px; min-height: 44px; font: inherit; }
-.k-side b { color: var(--purple); margin-inline-start: 4px; }
-@media (max-width: 1000px) { .k-line { grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); } }
-.k-filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
+.k-filters { scroll-margin-top: 130px; display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
 .k-filters input { flex: 1 1 220px; }
 .k-chk { display: flex; gap: 6px; align-items: center; white-space: nowrap; }
 .k-mtg .k-sum { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -138,7 +125,6 @@ button.k-kpi[aria-pressed=true] { border-color: var(--purple); box-shadow: inset
 .k-hello { font-size: 30px; }
 .k-name { font-size: 19px; line-height: 1.3; }
 .k-note, .k-sub, .k-info { line-height: 1.5; }
-.k-st b, .k-kpi b, .k-path i, .k-tag { font-variant-numeric: tabular-nums; }
 .k-card { padding: 16px 20px; }
 .k-tag { border-radius: 8px; padding: 3px 10px; font-size: 15px; font-weight: 600; line-height: 1.4; }
 .k-tag.st { background: #EDE6F3; color: var(--purple); }
@@ -241,12 +227,23 @@ button.k-kpi[aria-pressed=true] { border-color: var(--purple); box-shadow: inset
 .k-li b { font-weight: 600; flex: none; max-width: 60%; }
 .k-li .k-tag { flex: none; font-size: 14px; padding: 1px 8px; }
 .k-li-note { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 15px; }
-.k-li-who { flex: none; color: var(--muted); font-size: 15px; }
+:is(.ctl, .k-dlg) select.k-own { flex: none; width: 150px; min-height: 40px; padding: 0 12px 0 34px; font-size: 15px; border-color: transparent; background-color: transparent; background-position: left 10px center; color: var(--navy); cursor: pointer; }
+:is(.ctl, .k-dlg) select.k-own:hover { border-color: #C9B6DB; background-color: #fff; }
+:is(.ctl, .k-dlg) select.k-own.none { color: var(--muted); }
+.k-dlg .k-row select.k-own { flex: none; border-color: #DCD6CF; background-color: #fff; }
 @media (max-width: 600px) {
-  .k-line, .k-sides { display: none; }
   .ctl .k-grp > summary, .k-li { padding-inline: 16px; }
   .k-li { flex-wrap: wrap; gap: 2px 8px; padding-block: 8px; }
   .k-li b { max-width: none; flex: 0 1 auto; }
   .k-li-note { display: none; }
-  .k-li-who { margin-inline-start: auto; }
+  .k-li .k-own { margin-inline-start: auto; }
 }
+
+/* ===== הדשבורד "איפה התיקים עומדים": פס לכל שלב (הוחזר לבקשת רפאל 27.12.2026) ===== */
+.k-stages { display: grid; gap: 2px; background: #fff; border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 10px 12px; }
+.k-stage { display: grid; grid-template-columns: minmax(0, 13em) minmax(0, 1fr) 2.5em; gap: 14px; align-items: center; border: 0; background: none; padding: 4px 8px; border-radius: 10px; text-align: start; min-height: 40px; color: var(--navy); font-size: 17px; }
+.k-stage:hover, .k-stage[aria-pressed=true] { background: var(--soft); }
+.k-stage[aria-pressed=true] span { font-weight: 700; color: var(--purple); }
+.k-stage i { height: 14px; border-radius: 99px; background: var(--bar); }
+.k-stage b { font-family: var(--head); font-size: 20px; color: var(--purple); text-align: end; }
+@media (max-width: 600px) { .k-stages { padding: 8px; } .k-stage { grid-template-columns: minmax(0, 9.5em) minmax(0, 1fr) 1.8em; gap: 8px; font-size: 16px; } }

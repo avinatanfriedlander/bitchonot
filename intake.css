@@ -6,7 +6,8 @@
 .tag.i-missing { background: var(--soft); color: var(--navy); }
 .tag.i-check { background: #EDE6F3; color: var(--purple); }
 .tag.i-bad { background: #FDECEC; color: var(--danger); }
-.tag.i-stuck { background: #FFF1E6; color: #A34A0B; }
+.i-upd { justify-self: start; padding: 4px 10px; border-radius: 10px; background: #FFF1E6; color: #7A3708; font-size: 16px; overflow-wrap: anywhere; }
+#iStats { grid-template-columns: repeat(2, 1fr); }
 button.tag[class*="i-"] { min-height: 44px; padding: 3px 12px; }
 .dhead .itags { margin-top: 8px; }
 .i-ready { margin-top: 10px; padding: 12px 16px; border-radius: 12px; background: var(--purple); color: #fff; font-weight: 700; }
