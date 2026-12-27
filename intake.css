@@ -28,4 +28,10 @@ button.tag[class*="i-"] { min-height: 44px; padding: 3px 12px; }
   .navtabs button { flex: 0 0 auto; }
   .detail { top: 142px; max-height: calc(100vh - 160px); }
 }
-@media (max-width: 480px) { .brand img { display: none; } }
+
+/* המספרים למעלה לחיצים: מציגים רק את הלקוחות שנספרו */
+button.stat { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+button.stat + button.stat { border-inline-start: 1px solid var(--line); }
+button.stat:hover { background: var(--soft); }
+button.stat[aria-pressed="true"] { box-shadow: inset 0 -3px 0 var(--orange); }
+button.stat:focus-visible { outline-offset: -3px; }
