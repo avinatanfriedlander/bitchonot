@@ -154,11 +154,13 @@ export function approvalState(until, today = new Date()) {
   return days < 0 ? 'late' : days <= 10 ? 'soon' : 'later';
 }
 
-export function matchesSearch(client, query) {
-  const q = String(query || '').trim();
-  if (!q) return true;
-  return [client.name, client.lawyer].some((v) => String(v || '').includes(q));
+// חיפוש לפי מילים, בכל סדר ובלי תלות בסוג הגרש: "דוד בן" מוצא את "בן דוד" (PRD R69)
+const plain = (s) => String(s ?? '').replace(/["״“”'׳’`]/g, '');
+export function hasWords(query, ...fields) {
+  const text = fields.map(plain).join(' ');
+  return plain(query).split(/\s+/).filter(Boolean).every((w) => text.includes(w));
 }
+export function matchesSearch(client, query) { return hasWords(query, client.name, client.lawyer, client.bank); }
 
 export function defaultReminderText(itemTitle, clientName) {
   return `תזכורת: ${itemTitle} – ${clientName}`;

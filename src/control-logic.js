@@ -127,7 +127,8 @@ export function waitingParts(data, me, gone = {}, today = new Date()) {
   const mine = data ? data.pending.filter((p) => p.owner === me && !gone[p.id]).sort((x, y) => String(x.createdAt).localeCompare(String(y.createdAt))) : [];
   const off = cs.filter((c) => hidden(clientKey(c, me)));
   cs = cs.filter((c) => !hidden(clientKey(c, me)));
-  const urgent = cs.filter((c) => c.urgent && c.mgr === me);
+  // דחוף בלי אחראי מופיע אצל שניהם, כדי שלא ייעלם (PRD R70)
+  const urgent = cs.filter((c) => c.urgent && (c.mgr === me || !hasOwner(c)));
   const halted = me === 'אבינתן' ? cs.filter((c) => c.claude.includes('⏸')) : [];
   const late = cs.filter((c) => isLate(c, today) && c.mgr === me && !hidden(lateKey(c)));
   const meeting = me === 'אבינתן' ? cs.filter((c) => c.stage.indexOf('יא') === 0) : [];

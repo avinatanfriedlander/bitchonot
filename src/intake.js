@@ -1,6 +1,7 @@
 // לשונית "איסוף מסמכים" (PRD R39–R44, רפאל 27.12.2026). אותה שפה עיצובית של לוח הבטחונות.
 // הפעולות מסומנות data-i (ולא data-act), כדי שלא יתנגשו עם האירועים של הבטחונות.
 import * as N from './intake-logic.js';
+import { hasWords } from './logic.js';
 import { OWNERS, ownerClass } from './control-logic.js';
 
 let o = null;            // הכלים שמגיעים מ-ui.js
@@ -37,7 +38,7 @@ export function render() {
     o.demo ? '<div class="banner warn">מצב הדגמה במחשב המקומי – הנתונים לדוגמה ולא נשמרים</div>' : '',
   ].join('');
   const q = S().q.trim();
-  const list = N.sortIntake(S().intake_clients.filter((c) => !!c.archived === V.archive && (!V.filter || is[V.filter](c)) && (!V.mgr || c.manager === V.mgr) && (!q || c.name.includes(q) || people(c).some((p) => p.name.includes(q)))), docsOf);
+  const list = N.sortIntake(S().intake_clients.filter((c) => !!c.archived === V.archive && (!V.filter || is[V.filter](c)) && (!V.mgr || c.manager === V.mgr) && hasWords(q, c.name, ...people(c).map((p) => p.name))), docsOf);
   if (V.sel && !client(V.sel)) V.sel = null;
   if (!V.sel && list.length && !o.narrow()) V.sel = list[0].id;
   el('iCards').innerHTML = (list.length ? list.map(card).join('') : `<div class="empty"><p>${q ? `לא נמצא לקוח בשם "${esc(q)}".` : V.mgr ? `אין כאן לקוחות של ${esc(V.mgr)}.` : V.filter === 'ready' ? 'עוד אין לקוחות שמוכנים למכתב מסכם.' : V.archive ? 'עוד אין לקוחות שסיימו איסוף.' : 'אין כרגע לקוחות באיסוף מסמכים.'}</p></div>`)

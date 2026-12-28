@@ -2,6 +2,7 @@
 // הועבר מ-Index.html של האפליקציה של גוגל, אותה התנהגות. הנתונים בגיליון "תיקי לקוחות", דרך השער (call).
 // מחלקות עם k- ומזהים עם k, כדי לא להתנגש בעיצוב ובאירועים של לוח הבטחונות.
 import * as K from './control-logic.js';
+import { hasWords } from './logic.js';
 
 const STATUSES = ['', '⛔ לא לגעת', '🆕 לקוח חדש – להקים', '📥 איסוף מסמכים', '🔍 לעבור על המסמכים', '✉️ להכין מכתב מסכם', '🏦 הוגש לבנקים – תיוק בלבד', '📞 להוריד הקלטות ולסכם', '⏸️ ממתין להנחיה מאבינתן', '✅ הסתיים'];
 const ACTIONS = [
@@ -20,6 +21,9 @@ const TASKS = ['סבב הוואטסאפ (כל 5 דקות)', 'תיוק מוואט
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const store = { get: (k) => { try { return localStorage.getItem('lb-' + k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem('lb-' + k, v); } catch {} } };
 const $ = (id) => document.getElementById(id);
+// טיוטות של תשובות: נשמרות עד לשליחה, גם כשהמסך מתרענן (PRD R71). רק במכשיר הזה, ונמחקות כשסוגרים את הלשונית.
+const drafts = (() => { try { return JSON.parse(sessionStorage.getItem('lb-drafts')) || {}; } catch { return {}; } })();
+function setDraft(id, v) { if (v) drafts[id] = v; else delete drafts[id]; try { sessionStorage.setItem('lb-drafts', JSON.stringify(drafts)); } catch {} }
 const today = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
 
 const S = { me: '', viewAs: '', tab: 'waiting', q: '', mgr: 'הכל', station: '', urgent: false, late: false, noOwner: false, data: null, err: '', openRow: null, gone: {}, loading: false, tk: '', tkc: '', noteOpen: {}, grp: {}, shot: null, meetOpen: false, move: '' };
@@ -95,7 +99,7 @@ function saveOwner(el) {
   const v = el.value, was = String(c.mgrRaw).trim(); el.disabled = true; el.blur();
   run('saveClient', [c.row, c.name, { G: v }], () => {
     setLocal(c.row, 'G', v); el.disabled = false;
-    if (S.openRow === c.row) { if ($('kfG')) $('kfG').value = v; if ($('kownTop')) $('kownTop').className = ownCls(byRow(c.row)); }
+    if (S.openRow === c.row) { if ($('kfG')) $('kfG').innerHTML = optionsFor('G', v, distinct('G')); if ($('kownTop')) $('kownTop').className = ownCls(byRow(c.row)); }
     toast(v ? `${c.name}: האחראי עכשיו ${K.cleanMgr(v) || v}` : `${c.name}: בלי אחראי`); render(); load();
   }, () => { el.disabled = false; el.value = was; });
 }
@@ -120,8 +124,8 @@ function lateCard(c) {
     `<button class="k-btn alt" type="button" data-klatehide="${c.row}">ראיתי, להסתיר</button></div></div>`;
 }
 function noteBox(p) {
-  if (!S.noteOpen[p.id]) return '';
-  return `<textarea id="kans-${esc(p.id)}" placeholder="כתוב לקלוד מה אתה רוצה. למשל: עשיתי חלקית, תזכיר לי ביום ראשון" style="margin-top:8px"></textarea>` +
+  if (!(S.noteOpen[p.id] ?? drafts[p.id])) return '';
+  return `<textarea id="kans-${esc(p.id)}" placeholder="כתוב לקלוד מה אתה רוצה. למשל: עשיתי חלקית, תזכיר לי ביום ראשון" style="margin-top:8px">${esc(drafts[p.id])}</textarea>` +
     `<div class="k-row" style="margin-top:6px"><button class="k-btn" type="button" data-kans="${esc(p.id)}">שלח התייחסות</button></div>`;
 }
 function pendingCard(p) {
@@ -132,7 +136,7 @@ function pendingCard(p) {
   if (p.kind === 'approval') act = `<p class="k-info">כדי לאשר: העתק את הנוסח, הדבק אותו בצ'אט של Claude ושלח. הלחיצות כאן לא מאשרות כלום. כשהאישור יבוצע, הפריט יירד לבד.</p><div class="k-row"><button class="k-btn pur" type="button" data-kcopy="${id}">העתק נוסח אישור</button><button class="k-btn alt" type="button" data-kdone="${id}">לא רלוונטי</button><button class="k-btn alt" type="button" data-knote="${id}">התייחסות</button></div>` + noteBox(p);
   else if (p.kind === 'task') act = `<div class="k-row"><button class="k-btn" type="button" data-kdone="${id}">ביצעתי</button><button class="k-btn alt" type="button" data-knote="${id}">התייחסות</button><button class="k-btn alt" type="button" data-kdone="${id}">לא רלוונטי</button></div>` + noteBox(p);
   else act = (opts2.length ? '<div class="k-row">' + opts2.map((o) => `<button class="k-btn alt" type="button" data-kans="${id}" data-kval="${esc(o)}">${esc(o)}</button>`).join('') + '</div>' : '') +
-    `<textarea id="kans-${id}" placeholder="או כתוב תשובה חופשית"></textarea><div class="k-row" style="margin-top:6px"><button class="k-btn" type="button" data-kans="${id}">שלח תשובה</button><button class="k-btn alt" type="button" data-kdone="${id}">לא רלוונטי</button></div>`;
+    `<textarea id="kans-${id}" placeholder="או כתוב תשובה חופשית">${esc(drafts[p.id])}</textarea><div class="k-row" style="margin-top:6px"><button class="k-btn" type="button" data-kans="${id}">שלח תשובה</button><button class="k-btn alt" type="button" data-kdone="${id}">לא רלוונטי</button></div>`;
   return `<div class="k-card"><div class="k-row"><span class="k-tag ${p.kind === 'approval' ? 'hot' : ''}">${kind}</span>${p.client ? `<span class="k-name">${esc(p.client)}</span>` : ''}<span class="k-tag">${esc(K.since(p.createdAt))}</span></div>` +
     `<p class="k-text">${esc(p.text)}</p>${act}</div>`;
 }
@@ -173,7 +177,7 @@ function viewWaiting() {
     (banks.length ? '<h2>הגשות לבנקים <small>אדום = מחכה לפעולה שלך</small></h2>' + banks.map(opts.card.waitingCard).join('') : '') +
     taskBox() +
     sec('שאלות, החלטות ואישורים', 'מקלוד. אחרי שעונים, זה יורד מהרשימה', w.mine, pendingCard) +
-    sec('דחופים', 'מסומנים "דחוף" בגיליון. לשנות: לחיצה על התיק', w.urgent, (c) => clientCard(c, '', true)) +
+    sec('דחופים', 'מסומנים "דחוף" בגיליון. בלי אחראי = מופיע אצל שניכם. לשנות: לחיצה על התיק', w.urgent, (c) => clientCard(c, '', true)) +
     (S.viewAs === 'אבינתן' ? sec('קלוד מחכה להנחיה ממך', 'סטטוס ⏸️ בגיליון', w.halted, (c) => clientCard(c, c.claudeDocs || c.notes, true)) : '') +
     sec('תאריך ביצוע עבר', 'עדכן תאריך, או הסתר אם זה בסדר', w.late, lateCard) +
     (S.viewAs === 'אבינתן' ? `<h2>ממתינים לפגישה איתך <small>${w.meeting.length} תיקים</small></h2><details class="k-card"${S.meetOpen ? ' open' : ''} id="kmeetBox"><summary>הצג את הרשימה</summary>${w.meeting.map((c) => clientCard(c, '', true)).join('')}</details>` : '') +
@@ -186,7 +190,7 @@ function viewClients() {
   const count = {}; all.forEach((c) => { const { id } = K.stationOf(c.stage); count[id] = (count[id] || 0) + 1; });
   const mgrs = [...new Set([...K.OWNERS, ...all.filter(K.hasOwner).map((c) => c.mgr)])];
   const q = S.q.trim(), t = today(), sel = K.stationById(S.station);
-  const list = all.filter((c) => (!q || c.name.includes(q) || String(c.notes).includes(q)) && (S.mgr === 'הכל' || c.mgr === S.mgr) && (!sel || K.stationOf(c.stage) === sel)
+  const list = all.filter((c) => hasWords(q, c.name, c.notes) && (S.mgr === 'הכל' || c.mgr === S.mgr) && (!sel || K.stationOf(c.stage) === sel)
     && (!S.urgent || c.urgent) && (!S.late || K.isLate(c, t)) && (!S.noOwner || !K.hasOwner(c))).sort(K.byStation);
   const kpi = (k, n, label, hot) => `<button class="k-kpi${hot ? ' hot' : ''}" type="button" data-kflag="${k}" aria-pressed="${k ? S[k] : !filtered()}"><b>${n}</b>${label}</button>`;
   const line = [...K.STATIONS, K.SHELF, K.NOWHERE].filter((s) => count[s.id]), max = Math.max(...line.map((s) => count[s.id]));
@@ -289,6 +293,13 @@ function openClient(row) {
   const c = byRow(row); if (!c) return;
   S.openRow = row; $('kdlgBody').innerHTML = clientDialog(c); dlg.showModal(); dlg.scrollTop = 0; opts.card?.center();
 }
+// שינוי בכרטיס שעוד לא נשמר: שואלים לפני שסוגרים (PRD R71)
+const line = (s) => String(s).replace(/\r\n?/g, '\n');
+function unsaved() {
+  return [...dlg.querySelectorAll('input, textarea, select[id^=kf]')].some((x) => (x.tagName === 'SELECT' ? !x.selectedOptions[0]?.defaultSelected : line(x.value) !== line(x.defaultValue)));
+}
+const okToLeave = () => !unsaved() || confirm('יש שינויים שלא נשמרו. לצאת בלי לשמור?');
+const leave = () => { if (okToLeave()) dlg.close(); };
 function setLocal(row, col, v) {
   const i = row - 2, map = { B: ['a', 1], C: ['a', 2], E: ['a', 4], F: ['a', 5], G: ['a', 6], K: ['b', 1] }[col];
   if (S.data[map[0]][i]) S.data[map[0]][i][map[1]] = v;
@@ -363,7 +374,7 @@ function unhideClient(row) {
 }
 function answer(id, val, done) {
   S.gone[id] = true; document.activeElement?.blur(); render();
-  run('answerPending', [id, val || '', !!done], () => toast(done ? 'סומן. ירד מהרשימה' : 'התשובה נשלחה לקלוד'), () => { delete S.gone[id]; render(); });
+  run('answerPending', [id, val || '', !!done], () => { setDraft(id, ''); toast(done ? 'סומן. ירד מהרשימה' : 'התשובה נשלחה לקלוד'); }, () => { delete S.gone[id]; render(); });
 }
 function lateSave(row) {
   const c = byRow(row); if (!c) return; const v = K.toSheetDate($('kld-' + row).value);
@@ -376,6 +387,7 @@ function onClick(e) {
   if (e.target.closest('[data-kown]')) return;
   const t = e.target.closest('button,[data-krow]'); if (!t || !(root.contains(t) || dlg.contains(t))) return;
   const ds = t.dataset;
+  if ((ds.kc === 'open-board' || ds.kc === 'open-intake') && !okToLeave()) return;
   if (dlg.contains(t) && ds.kc && byRow(S.openRow)) { opts.card.onClick(e, byRow(S.openRow)); return; }
   if (ds.kme) { S.viewAs = ds.kme; store.set('view', S.viewAs); render(); }
   else if (ds.kstation !== undefined) { S.station = S.station === ds.kstation ? '' : ds.kstation; S.grp = {}; render(); root.querySelector(`[data-kstation="${ds.kstation}"]`)?.focus({ preventScroll: true });
@@ -384,7 +396,7 @@ function onClick(e) {
   else if (ds.kflag !== undefined) { S.grp = {}; if (ds.kflag) S[ds.kflag] = !S[ds.kflag]; else clearFilters(); render(); root.querySelector(`[data-kflag="${ds.kflag}"]`)?.focus({ preventScroll: true }); }
   else if (t.id === 'kmvGo') { const c = clients().find((x) => x.name === S.move); if (c) opts.card.move(c, () => { S.move = ''; render(); }); else toast('בחר קודם לקוח', true); }
   else if (t.id === 'kclr') { clearFilters(); render(); }
-  else if (t.id === 'kxbtn') dlg.close();
+  else if (t.id === 'kxbtn') leave();
   else if (t.id === 'ksave') saveClient();
   else if (t.id === 'ktkSend') sendTask();
   else if (t.id === 'kpc') opts.goto?.('system');
@@ -394,7 +406,7 @@ function onClick(e) {
   else if (ds.kmsg) { const m = S.data.messages.find((x) => String(x._row) === ds.kmsg); if (m) copy(m.text); }
   else if (ds.kcopy) { const p = S.data.pending.find((x) => x.id === ds.kcopy); if (p) copy(p.approvalText || p.text); }
   else if (ds.kdone) answer(ds.kdone, '', true);
-  else if (ds.knote) { S.noteOpen[ds.knote] = !S.noteOpen[ds.knote]; render(); $('kans-' + ds.knote)?.focus(); }
+  else if (ds.knote) { S.noteOpen[ds.knote] = !(S.noteOpen[ds.knote] ?? drafts[ds.knote]); render(); $('kans-' + ds.knote)?.focus(); }
   else if (ds.kans) { const val = ds.kval || ($('kans-' + ds.kans)?.value || '').trim(); if (!val) { toast('כתוב תשובה קודם', true); return; } answer(ds.kans, val, false); }
   else if (ds.klatesave) lateSave(+ds.klatesave);
   else if (ds.klatehide) { const c = byRow(+ds.klatehide); if (c) hideKey(K.lateKey(c), 'הוסתר. אם התאריך ישתנה, זה יחזור'); }
@@ -413,7 +425,8 @@ export function mountControl(el, o) {
     dlg.innerHTML = '<button class="k-x" type="button" aria-label="סגור" id="kxbtn">×</button><div class="k-dlg" id="kdlgBody"></div>';
     document.body.appendChild(dlg);
     dlg.addEventListener('close', () => { S.openRow = null; });
-    dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); else onClick(e); });
+    dlg.addEventListener('click', (e) => { if (e.target === dlg) leave(); else onClick(e); });
+    dlg.addEventListener('cancel', (e) => { if (e.target === dlg && !okToLeave()) e.preventDefault(); });
     dlg.addEventListener('change', (e) => { if (e.target.dataset?.kown) { saveOwner(e.target); return; } const c = byRow(S.openRow); if (c) opts.card?.onChange(e, c); });
     document.addEventListener('paste', (e) => {
       if (e.target.id !== 'ktk' || !e.clipboardData) return;
@@ -427,7 +440,7 @@ export function mountControl(el, o) {
     root = el;
     root.addEventListener('click', onClick);
     root.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.dataset?.krow && e.target.matches('.k-card, .k-li')) { e.preventDefault(); openClient(+e.target.dataset.krow); } });
-    root.addEventListener('input', (e) => { if (e.target.id === 'kq') { S.q = e.target.value; S.grp = {}; render(); } else if (e.target.id === 'ktk') S.tk = e.target.value; else if (e.target.id === 'ktkc') S.tkc = e.target.value; });
+    root.addEventListener('input', (e) => { if (e.target.id === 'kq') { S.q = e.target.value; S.grp = {}; render(); } else if (e.target.id.startsWith('kans-')) setDraft(e.target.id.slice(5), e.target.value); else if (e.target.id === 'ktk') S.tk = e.target.value; else if (e.target.id === 'ktkc') S.tkc = e.target.value; });
     root.addEventListener('change', (e) => { if (e.target.dataset?.kown) saveOwner(e.target); else if (e.target.id === 'kmv') S.move = e.target.value; else if (e.target.id === 'ktkf') { readShot(e.target.files?.[0]); e.target.value = ''; } });
     root.addEventListener('toggle', (e) => { if (e.target.id === 'kmeetBox') S.meetOpen = e.target.open; }, true);
   }

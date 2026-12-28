@@ -256,7 +256,7 @@ export function onClick(e, c) {
       if ($('kcOn').value && $('kcOn').value !== fileOf(c)?.remind_on && C.daysUntil($('kcOn').value) < 0) { o.toast('תאריך התזכורת כבר עבר. בחר תאריך אחר', true); break; }
       act(c, b, async () => {
         await saveFile(c, { contract_date: $('kcContract').value || null, start_date: $('kcStart').value || null, remind_on: $('kcOn').value || null });
-        await o.reload(); b.disabled = false;
+        await o.reload(); b.disabled = false; for (const x of ['kcContract', 'kcStart', 'kcOn']) $(x).defaultValue = $(x).value;
       }, 'התאריכים נשמרו'); break;
     case 'ask': askDialog(c); break;
     case 'move': moveDialog(c, linked(c).intake, null, b.dataset.to); break;
