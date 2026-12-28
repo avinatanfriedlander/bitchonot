@@ -50,6 +50,14 @@ export function insTag(item, meName = '') {
   return null;
 }
 
+// "הפעל את קלוד" (רפאל 28.12.2026, PRD R68): הבקשה שלי עוד לא נשלחה, ואפשר להמשיך אותה בלחיצה.
+export function canOpenIns(item, meName = '') {
+  return isInsuranceItem(item) && !item.done && !item.removed && ['requested', 'needs_id'].includes(item.ins_status) && !!meName && firstName(item.ins_by) === firstName(meName);
+}
+// "קח אליי" (רפאל 28.12.2026, PRD R67): בקשה של מישהו אחר שעוד לא נשלחה: ממתינה, או שנתקעה בשלב הת״ז.
+export function canTakeIns(item, meName = '') {
+  return isInsuranceItem(item) && !item.done && !item.removed && ['requested', 'needs_id'].includes(item.ins_status) && !!meName && firstName(item.ins_by) !== firstName(meName);
+}
 const dayMonth = (at) => {
   if (!at) return '';
   const p = Object.fromEntries(whoFmt.formatToParts(new Date(at)).map((x) => [x.type, x.value]));

@@ -397,6 +397,8 @@ function itemHtml(i, canDrag = false) {
       ${tags.length ? `<div class="itags">${tags.join('')}</div>` : ''}</div>
     <div class="iside">
       ${ins && !i.ins_status ? `<button class="btn ins-btn" data-act="ins-request" data-id="${i.id}" aria-label="הקם ליד: ${esc(i.title)}">הקם ליד</button>` : ''}
+      ${ins && L.canTakeIns(i, S.me.display_name) ? `<button class="btn ins-btn" data-act="ins-take" data-id="${i.id}" aria-label="קח אליי את בקשת הליד: ${esc(i.title)}">קח אליי</button>` : ''}
+      ${ins && L.canOpenIns(i, S.me.display_name) ? `<button class="btn ins-btn" data-act="ins-open" data-id="${i.id}" aria-label="הפעל את קלוד: ${esc(i.title)}">הפעל את קלוד</button>` : ''}
       ${sign && !i.ins_status ? `<button class="btn ins-btn" data-act="sign-request" data-id="${i.id}" aria-label="הכן חתימה ירוקה: ${esc(i.title)}">הכן חתימה ירוקה</button>` : ''}
       ${sign && i.ins_status === 'ready' ? `<button class="btn ins-btn" data-act="sign-sent" data-id="${i.id}" aria-label="שלחתי ללקוחות: ${esc(i.title)}">שלחתי ללקוחות</button>` : ''}
       ${L.isLawyerItem(i, client(i.client_id)) && !i.done && !i.removed ? `<button class="btn ins-btn" data-act="sign-how" data-id="${i.id}" aria-haspopup="true" aria-label="איך חותמים: ${esc(i.title)}">איך חותמים?</button>` : ''}
@@ -565,7 +567,13 @@ async function toggle(id) {
 }
 
 // "הקם ליד" / "הכן חתימה ירוקה" / "שלחתי ללקוחות": מסמן מיד, ואם השמירה נכשלה – מחזיר כמו שהיה
-async function insRequest(id, status = 'requested', okMsg = 'נרשם. עכשיו כתוב לקלוד במחשב שלך: ביטוחים') {
+// פותח את קלוד במחשב של מי שלחץ, כשהמילה כבר כתובה (PRD R68). השליחה עצמה היא לחיצה של האדם. בטלפון אין קלוד שולחני.
+function openClaude(word) {
+  if (/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)) { toast(`נרשם. עכשיו כתוב לקלוד במחשב שלך: ${word}`); return; }
+  window.location.href = `claude://code/new?q=${encodeURIComponent(word)}`;
+  toast(`קלוד נפתח במחשב שלך, לחץ שם על שליחה. לא נפתח? כתוב לקלוד: ${word}`);
+}
+async function insRequest(id, status = 'requested', okMsg = '') {
   const it = S.items.find((i) => i.id === id);
   if (!it || (status === 'requested' ? it.ins_status : it.ins_status !== 'ready')) return;
   const before = { ins_status: it.ins_status, ins_by: it.ins_by, ins_at: it.ins_at, ins_note: it.ins_note };
@@ -576,10 +584,21 @@ async function insRequest(id, status = 'requested', okMsg = 'נרשם. עכשי�
   try {
     upsert('items', await db.setInsurance(id, status));
     renderRegions(); Control.render();
-    toast(okMsg);
+    if (okMsg) toast(okMsg); else openClaude('ביטוחים');
   } catch (e) { Object.assign(it, before); renderRegions(); toast(failMsg(e), true); }
 }
 
+// "קח אליי": בקשת ליד של מישהו אחר שעוד לא נשלחה עוברת למי שלחץ (PRD R67). השרת רושם שם רק בבקשה חדשה, לכן מבטלים ומבקשים שוב.
+function insTake(id) {
+  const it = S.items.find((i) => i.id === id);
+  if (!L.canTakeIns(it, S.me.display_name)) return;
+  confirmDialog('לקחת את הבקשה אליי', `להעביר אליך את בקשת הליד של "${it.title}" (עכשיו אצל ${L.firstName(it.ins_by) || 'לא ידוע'})?${it.ins_status === 'needs_id' ? ` הטיפול כבר התחיל ונעצר ב: ${it.ins_note || 'הקלדת ת״ז'}. קלוד יבדוק מה כבר נשלח לפני שימשיך.` : ''}`, 'קח אליי', async () => {
+    upsert('items', await db.setInsurance(id, null));
+    try { upsert('items', await db.setInsurance(id, 'requested')); }
+    finally { renderRegions(); Control.render(); }
+    openClaude('ביטוחים');
+  });
+}
 // "איך חותמים?": הבחירה מסמנת ✓, והשרת פותח לרפאל את משימת ההמשך (PRD R30)
 function signHowMenu(btn, item) {
   const run = (where, msg) => async () => {
@@ -737,6 +756,8 @@ app.addEventListener('click', (e) => {
     case 'toggle': return toggle(id);
     case 'remind': return reminderDialog(S.items.find((i) => i.id === id));
     case 'ins-request': return insRequest(id);
+    case 'ins-take': return insTake(id);
+    case 'ins-open': return openClaude('ביטוחים');
     case 'sign-request': return insRequest(id, 'requested', 'נרשם. עכשיו כתוב לקלוד במחשב שלך: חתימות');
     case 'sign-sent': return insRequest(id, 'sent', 'סומן שנשלח ללקוחות לחתימה');
     case 'sign-how': return signHowMenu(b, S.items.find((i) => i.id === id));
