@@ -1,0 +1,29 @@
+/* אחרי ביצוע (PRD R77–R78) – תוספות קטנות לשפה של לוח הבטחונות. */
+.a-filters { display: flex; flex-wrap: wrap; gap: 8px; padding: 16px 16px 0; }
+.a-filters button { min-height: 44px; padding: 0 16px; border: 1px solid var(--line); border-radius: 12px; background: #fff; font-weight: 700; }
+.a-filters button b { color: var(--purple); }
+.a-filters button[aria-pressed="true"] { background: var(--purple); border-color: var(--purple); color: #fff; }
+.a-filters button[aria-pressed="true"] b { color: inherit; }
+.a-group { grid-column: 1 / -1; font-size: 20px; color: var(--purple); margin-top: 8px; }
+.a-group b { color: var(--orange); }
+.a-next { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.a-next > b { font-family: var(--head); font-size: 20px; }
+.a-steps { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.a-steps button { min-height: 44px; padding: 0 12px; border: 1px solid #DCD6CF; border-radius: 10px; background: #fff; font-size: 15px; font-weight: 600; }
+.a-steps button[aria-pressed="true"] { background: var(--purple); border-color: var(--purple); color: #fff; }
+.a-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.a-rem { display: flex; align-items: center; gap: 6px; }
+.a-rem .icon { width: 16px; height: 16px; }
+.a-step { display: grid; gap: 14px; }
+.a-step[hidden], .a-fields[hidden], .dlg [data-for][hidden] { display: none; }
+.a-step p { margin: 0; }
+.a-kind { border: 1px solid var(--line); border-radius: 12px; padding: 4px 12px; }
+.a-kind:has(input[name="on"]:checked) { border-color: var(--purple); padding-bottom: 12px; }
+.a-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+.a-wide { grid-column: 1 / -1; }
+.dlg .k-check { display: flex; align-items: center; gap: 10px; min-height: 44px; cursor: pointer; }
+.dlg .k-check input { width: 22px; height: 22px; flex: none; accent-color: var(--purple); }
+.dlg .field select { width: 100%; min-height: 46px; border: 1px solid #DCD6CF; border-radius: 12px; padding: 0 10px; background: #fff; }
+#aDetail .iside { max-width: none; }
+@media (max-width: 899px) { body.detail-open #aFilters, body.detail-open #aBanners { display: none; } }
+@media (min-width: 900px) { .a-filters { padding: 20px 28px 0; } }
