@@ -35,6 +35,15 @@ export function remindDate(contract, now = new Date()) {
   const iso = new Date(Date.UTC(y, m - 2, Math.min(d, last) - 15)).toISOString().slice(0, 10);
   return daysUntil(iso, now) < 0 ? '' : iso;
 }
+// חתימת חוזה (PRD R80): תזכורת 3 ימים לפני. נפלה על שישי או שבת – ביום חמישי שלפני.
+export function signRemind(contract) {
+  if (!/^20\d\d-\d\d-\d\d$/.test(contract || '')) return '';
+  const d = new Date(utc(contract) - 3 * 864e5);
+  while (d.getUTCDay() > 4) d.setUTCDate(d.getUTCDate() - 1);
+  return d.toISOString().slice(0, 10);
+}
+export function signsSoon(file, now) { const n = daysUntil(file?.contract_date, now); return n !== null && n >= 0 && daysUntil(signRemind(file.contract_date), now) <= 0; }
+export const signText = (n) => (n > 1 ? `חותמים על חוזה בעוד ${n} ימים` : n ? 'חותמים על חוזה מחר' : 'חותמים על חוזה היום');
 export const startsSoon = (file, now) => { const n = daysUntil(file?.start_date, now); return n !== null && n >= 0 && n <= 31; };
 
 // מסמכים שמתיישנים, ולכן מבקשים אותם מחדש ב"חידוש ניירת"

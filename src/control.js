@@ -65,7 +65,8 @@ export async function load() {
 }
 const insList = () => opts?.insWaiting?.(S.viewAs || S.me) || [];
 const bankList = () => opts?.card?.waiting(S.viewAs || S.me) || [];
-export const waitingCount = () => (S.data ? parts().total : 0) + insList().length + bankList().length;
+const signList = () => opts?.card?.signings() || [];
+export const waitingCount = () => (S.data ? parts().total : 0) + insList().length + bankList().length + signList().length;
 // שורות ביטוח וחתימה ירוקה מלוח הבטחונות: אדום = מחכה לפעולה שלך, כתום = ביקשת וקלוד עוד לא טיפל
 function insCard({ item, client, kind }) {
   const red = item.ins_status === 'needs_id' || item.ins_status === 'ready';
@@ -169,10 +170,11 @@ function viewWaiting() {
   const w = parts();
   const sec = (title, sub, list, fn) => `<h2>${title} <small>${sub}</small></h2>` + (list.length ? list.map(fn).join('') : '<div class="k-empty">אין כאן כלום כרגע.</div>');
   const upd = S.data ? new Date(S.data.at) : null;
-  const ins = insList(), banks = bankList(), total = w.total + ins.length + banks.length;
+  const ins = insList(), banks = bankList(), signs = signList(), total = w.total + ins.length + banks.length + signs.length;
   return `<p class="k-hello">${total ? `יש ${total} דברים שמחכים ל${esc(S.viewAs)}` : `אין כרגע שום דבר שמחכה ל${esc(S.viewAs)}`}</p>` +
     `<p class="k-sub">מהישן לחדש${upd && !isNaN(upd) ? '. עודכן ב-' + upd.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' }) : ''}. דחוף = מסומן "דחוף" בעמודה "תיעדוף יומי" בגיליון.</p>` +
     errBox() +
+    (signs.length ? '<h2>חתימת חוזה בימים הקרובים</h2>' + signs.map(opts.card.signingCard).join('') : '') +
     (ins.length ? `<h2>ביטוחים וחתימות <small>מלוח הבטחונות. אדום = מחכה לפעולה שלך</small></h2>` + ins.map(insCard).join('') : '') +
     (banks.length ? '<h2>הגשות לבנקים <small>אדום = מחכה לפעולה שלך</small></h2>' + banks.map(opts.card.waitingCard).join('') : '') +
     taskBox() +

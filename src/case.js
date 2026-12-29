@@ -53,8 +53,9 @@ function path(c) {
     ? `<li class="now" aria-current="step"><div><i></i><span>${esc(s.name)}</span></div></li>`
     : `<li class="${i < at ? 'done' : ''}"><button type="button" data-kc="move" data-to="${s.id}" title="העבר לשלב: ${esc(s.name)}"><i>${i < at ? '✓' : ''}</i><span>${esc(s.name)}</span></button></li>`)).join('')}</ol>`
     + `<p class="k-info"><b>${esc(now.name)}:</b> ${esc(now.what)}${now.next ? `<br><b>עוברים הלאה כש:</b> ${esc(now.next)}.` : ''}</p>`
-    + `<div class="k-row">${btn('move', 'העבר שלב', '')}<span class="k-sub">או לחיצה על שלב למעלה</span></div>`;
+    + `<div class="k-row">${btn('move', 'העבר שלב', '')}${btn('sign', signLabel(c))}<span class="k-sub">או לחיצה על שלב למעלה</span></div>`;
 }
+function signLabel(c) { const d = fileOf(c)?.contract_date; return d ? `חתימת חוזה: ${day(d)}` : 'חתימת חוזה'; }
 function renamed(c) {
   if (fileOf(c)) return '';
   const list = C.renamedFrom(c.name, o.S.case_files, o.sheetClients().map((x) => x.name));
@@ -80,12 +81,12 @@ function fillRemind() {
   if (!mine) on.value = auto;
   $('kcOnHint').textContent = !mine && v && !auto && C.daysUntil(v) > 0 ? 'חודש וחצי לפני החוזה כבר עבר. אפשר לבחור תאריך אחר.' : HINT;
 }
-const HINT = 'מתמלא לבד חודש וחצי לפני החוזה. אפשר לשנות, או למחוק כדי שלא תישלח תזכורת.';
+const HINT = 'מתמלא לבד חודש וחצי לפני החוזה. אפשר לשנות, או למחוק כדי שלא תישלח. בנוסף, 3 ימים לפני החתימה נשלחת לו תמיד תזכורת.';
 function dates(c) {
   const f = fileOf(c) || {}; auto = C.remindDate(f.contract_date);
   return `<div class="k-form">
-      <label for="kcContract">תאריך חוזה</label><input id="kcContract" type="date" value="${esc(f.contract_date)}">
-      <label for="kcOn">תזכורת לאבינתן</label><input id="kcOn" type="date" value="${esc(f.remind_on)}">
+      <label for="kcContract">חתימת חוזה</label><input id="kcContract" type="date" value="${esc(f.contract_date)}">
+      <label for="kcOn">תזכורת מוקדמת לאבינתן</label><input id="kcOn" type="date" value="${esc(f.remind_on)}">
       <span></span><span class="k-sub" id="kcOnHint" aria-live="polite">${HINT}</span>
       <label for="kcStart">תחילת ההליך</label><input id="kcStart" type="date" value="${esc(f.start_date)}">
       <span></span><span class="k-sub">חודש לפני נשלחת תזכורת לאבינתן ולרפאל, לוודא שהכול קיים.</span>
@@ -146,9 +147,10 @@ function live(c) {
 
 // תגית ברשימת התיקים
 export function tag(c) {
-  const f = fileOf(c); if (!C.startsSoon(f)) return '';
+  const f = fileOf(c), sign = C.signsSoon(f) ? `<span class="k-tag warn">${C.signText(C.daysUntil(f.contract_date))}</span>` : '';
+  if (!C.startsSoon(f)) return sign;
   const n = C.daysUntil(f.start_date);
-  return `<span class="k-tag warn">${n ? `מתחיל בעוד ${n} ימים` : 'מתחיל היום'}</span>`;
+  return sign + `<span class="k-tag warn">${n ? `מתחיל בעוד ${n} ימים` : 'מתחיל היום'}</span>`;
 }
 export const waiting = (name) => C.banksWaiting(o.S.case_banks, o.S.case_files, name);
 export function waitingCard({ row, file }) {
@@ -157,7 +159,35 @@ export function waitingCard({ row, file }) {
   return `<div class="k-card"><div class="k-row"><button class="k-name k-link" type="button" data-kcase="${esc(file.sheet_name)}">${esc(file.sheet_name)}</button><span class="k-tag ${red ? 'late' : ''}">הגשה ל${esc(row.bank)}</span><span class="k-tag">${esc(K.since(row.status_at))}</span></div><p class="k-text">${esc(what)}${row.note ? ` · ${esc(row.note)}` : ''}</p></div>`;
 }
 
+// חתימת חוזה בימים הקרובים: כרטיס ב"משימות", אצל שניהם, עד יום החתימה (R80)
+export const signings = () => o.S.case_files.filter((f) => C.signsSoon(f)).sort((a, b) => a.contract_date.localeCompare(b.contract_date));
+export const signingCard = (f) => `<div class="k-card"><div class="k-row"><button class="k-name k-link" type="button" data-kcase="${esc(f.sheet_name)}">${esc(f.sheet_name)}</button><span class="k-tag late">חתימת חוזה ב-${day(f.contract_date)}</span></div><p class="k-text">${C.signText(C.daysUntil(f.contract_date))}. יורד מהרשימה אחרי יום החתימה.</p></div>`;
+
 // ===== פעולות =====
+function signDialog(c) {
+  const f = fileOf(c), old = f?.contract_date || '';
+  const hint = (v) => {
+    if (!/^20\d\d-/.test(v)) return '3 ימים לפני תופיע תזכורת ב"משימות", ואבינתן יקבל הודעה בוואטסאפ.';
+    if (C.daysUntil(v) < 0) return 'התאריך כבר עבר, ולכן לא תישלח תזכורת.';
+    return C.daysUntil(C.signRemind(v)) > 0 ? `התזכורת לאבינתן תישלח ב-${day(C.signRemind(v))}, ובאותו יום תופיע גם ב"משימות".` : 'נשארו 3 ימים או פחות: התזכורת לאבינתן תישלח בשעות העבודה הקרובות.';
+  };
+  const d = o.dialog(`<h2>חתימת חוזה</h2><p class="hint">${esc(c.name)}</p>
+    <label class="field"><span>מתי חותמים על החוזה</span><input type="date" name="on" value="${esc(old)}"></label>
+    <p class="hint" data-hint aria-live="polite">${hint(old)}</p>
+    ${old ? '<label class="k-check"><input type="checkbox" name="off">אין כרגע תאריך: למחוק אותו ולבטל את התזכורות</label>' : ''}
+    <p class="err" role="alert"></p><div class="row"><button class="btn primary" type="submit">שמירה</button><button class="btn" data-close>ביטול</button></div>`,
+  async (fm) => {
+    const off = !!fm.off?.checked, v = off ? '' : fm.on.value;
+    if (!off && (fm.on.validity.badInput || !/^20\d\d-/.test(v))) return 'צריך לבחור תאריך תקין.';
+    // התזכורת המוקדמת זזה עם התאריך, חוץ מתאריך עתידי שנבחר ביד
+    const early = f?.remind_on, mine = !off && early && C.daysUntil(early) >= 0 && early !== C.remindDate(old);
+    const remind = v === old || mine ? early || '' : C.remindDate(v);
+    await saveFile(c, { contract_date: v || null, remind_on: remind || null }); await o.reload();
+    if ($('kcContract')) { for (const [id, x] of [['kcContract', v], ['kcOn', remind]]) $(id).value = $(id).defaultValue = x; auto = C.remindDate(v); $('kcOnHint').textContent = HINT; }
+    refresh(c); o.changed(); o.toast(v ? `נשמר: חותמים ב-${day(v)}` : 'תאריך החתימה נמחק');
+  });
+  d.querySelector('[name=on]').addEventListener('input', (e) => { d.querySelector('[data-hint]').textContent = hint(e.target.value); });
+}
 async function saveFile(c, patch) { const f = await o.db.saveCase({ sheet_name: c.name, ...patch }); o.upsert('case_files', f); return f; }
 async function act(c, b, fn, msg) {
   if (b) b.disabled = true;
@@ -269,6 +299,7 @@ export function onClick(e, c) {
       }, 'התאריכים נשמרו'); break;
     case 'ask': askDialog(c); break;
     case 'move': moveDialog(c, linked(c).intake, null, b.dataset.to); break;
+    case 'sign': signDialog(c); break;
     case 'rename': act(c, b, async () => { o.upsert('case_files', await o.db.renameCase(b.dataset.id, c.name)); await o.reload(); resetDates(c); }, 'התיק חובר'); break;
     case 'open-intake': o.openIntake(linked(c).intake.id); break;
     case 'open-board': o.openBoard(linked(c).board.id); break;
