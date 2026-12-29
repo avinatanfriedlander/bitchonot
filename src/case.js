@@ -145,6 +145,9 @@ function live(c) {
   return docsBox(c, intake) + sec('banks', 'בנקים', sub, order.map((s) => bankGroup(c, s)).join('')) + boardBox(c, board);
 }
 
+// תאריכי הביצוע מלוח הבטחונות, לפי השם בגיליון (R81)
+export const boardDues = (names) => Object.fromEntries(names.map((name) => [name, linked({ name }).board]).filter(([, b]) => b?.due_date && !b.archived).map(([name, b]) => [name, { on: b.due_date, id: b.id }]));
+
 // תגית ברשימת התיקים
 export function tag(c) {
   const f = fileOf(c), sign = C.signsSoon(f) ? `<span class="k-tag warn">${C.signText(C.daysUntil(f.contract_date))}</span>` : '';

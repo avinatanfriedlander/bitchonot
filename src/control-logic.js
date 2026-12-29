@@ -59,11 +59,13 @@ export function clients(data) {
     const name = String(r[0] || '').trim(), stage = String(r[2] || '').trim();
     if (!name || !stage || stage.includes('לא רלוונטי')) return;
     const prio = String(r[5] || '').trim();
+    // תאריך ביצוע אחד (PRD R81): לקוח שבלוח הבטחונות – התאריך מהלוח, ולא מהגיליון
+    const board = data.boardDue?.[name], sheetDue = (parseDate(b[1]) ? b[1] : b[8]) || '';
     out.push({
       row: i + 2, name, claude: String(r[1] || '').trim(), stage, deal: r[3] || '', notes: r[4] || '', prio, urgent: prio === 'דחוף',
       mgrRaw: r[6] || '', mgr: cleanMgr(r[6]), op: cleanMgr(r[7]), ruchami: b[0] || '', exec: parseDate(b[1]), execRaw: b[1] || '', expiry: b[2] || '',
       submitted: b[4] || '', bankClosed: b[5] || '', insurance: b[6] || '', claudeDocs: b[7] || '', mortgageExec: b[8] || '',
-      due: parseDate(b[1]) || parseDate(b[8]), dueRaw: (parseDate(b[1]) ? b[1] : b[8]) || '',
+      due: board ? parseDate(board.on) : parseDate(sheetDue), dueRaw: board ? toSheetDate(board.on) : sheetDue, boardId: board?.id || '',
     });
   });
   return out;
@@ -133,6 +135,77 @@ export function waitingParts(data, me, gone = {}, today = new Date()) {
   const late = cs.filter((c) => isLate(c, today) && c.mgr === me && !hidden(lateKey(c)));
   const meeting = me === 'אבינתן' ? cs.filter((c) => c.stage.indexOf('יא') === 0) : [];
   return { mine, urgent, halted, late, meeting, off, total: mine.length + urgent.length + halted.length + late.length };
+}
+
+// ===== "היום שלי" (PRD R72): לאיזה יום שייכת כל משימה =====
+// משבצים רק מועד ברור: יום בשבוע + תאריך, "היום 15:00", או תשלום "עד" תאריך. תאריכים אחרים (תוקף, מייל ישן) לא נחשבים.
+const DAY = '(\\d{1,2})[./](\\d{1,2})(?:[./](\\d{4}|\\d{2}))?(?![\\d.,/]*\\d)';
+const EVENT = new RegExp(`(עד\\s+(?:יום\\s+)?)?(?:ראשון|שני|שלישי|רביעי|חמישי|שישי|שבת)\\s+${DAY}(?:\\)?,?\\s*(?:ב-|בשעה\\s+)?(\\d{1,2}:\\d{2}))?`, 'g');
+const TODAY = new RegExp(`(?<![א-ת])היום,?\\s+(?:(\\d{1,2}:\\d{2})|${DAY})`, 'g');
+const PAY = [new RegExp(`₪,?\\s*עד\\s+${DAY}`, 'g'), new RegExp(`(?:פעימה|תשלום)[^.\\n]{0,40}?ב-${DAY}`, 'g')];
+const dayStart = (d) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
+const addDays = (d, n) => { const x = dayStart(d); x.setDate(x.getDate() + n); return x; };
+const dueKey = (id) => `due|${id}|`;
+export const dueHide = (id, day) => dueKey(id) + day;
+export const dueHides = (data, id) => (data?.hides || []).filter((k) => String(k).startsWith(dueKey(id)));
+export function dueOf(p, hides = [], now = new Date()) {
+  const mine = hides.filter((k) => String(k).startsWith(dueKey(p.id))).pop();
+  if (mine) { const at = parseDate(mine.slice(dueKey(p.id).length)); if (at) return { at, time: '', type: 'set' }; }
+  const today = dayStart(now), made = parseDate(p.createdAt) || today, text = String(p.text || ''), found = [];
+  const add = (d, m, y, time, type) => {
+    if (+m < 1 || +m > 12 || +d < 1 || +d > 31) return;
+    let at = new Date(y ? (+y < 100 ? 2000 + +y : +y) : made.getFullYear(), m - 1, +d);
+    if (!y && made - at > 180 * 864e5) at = new Date(at.getFullYear() + 1, m - 1, +d);
+    found.push({ at, time: time ? time.padStart(5, '0') : '', type });
+  };
+  const id = /^mtg-remphone-.*-(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)-/.exec(p.id || '');
+  if (id) add(id[3], id[2], id[1], `${id[4]}:${id[5]}`, 'event');
+  for (const m of text.matchAll(EVENT)) add(m[2], m[3], m[4], m[5], m[1] ? 'pay' : 'event');
+  for (const m of text.matchAll(TODAY)) { if (m[1]) add(made.getDate(), made.getMonth() + 1, made.getFullYear(), m[1], 'event'); else add(m[2], m[3], m[4], '', 'event'); }
+  for (const re of PAY) for (const m of text.matchAll(re)) add(m[1], m[2], m[3], '', 'pay');
+  found.sort((x, y) => x.at - y.at || (x.time || '99').localeCompare(y.time || '99'));
+  return found.find((f) => f.at >= today) || found.filter((f) => f.type === 'pay').pop() || found.pop() || null;
+}
+export const DAY_GROUPS = [['today', 'להיום'], ['week', 'השבוע'], ['later', 'בהמשך'], ['none', 'בלי מועד']];
+// פגישה שעברה = אולי לא רלוונטי. תשלום או מועד שקבעתם ועבר = נשאר למעלה, באדום.
+export function dayGroup(due, now = new Date()) {
+  if (!due) return 'none';
+  const t = dayStart(now);
+  if (due.at < t) return due.type === 'event' ? 'stale' : 'today';
+  return due.at < addDays(t, 1) ? 'today' : due.at < addDays(t, 8) ? 'week' : 'later';
+}
+export function dueLabel(due, now = new Date()) {
+  if (!due) return '';
+  const t = dayStart(now), date = `${due.at.getDate()}.${due.at.getMonth() + 1}`, time = due.time ? ' ' + due.time : '';
+  if (due.at < t) return `עבר ${date}`;
+  if (due.at < addDays(t, 1)) return 'היום' + time;
+  if (due.at < addDays(t, 2)) return 'מחר' + time;
+  return (due.type === 'event' ? '' : 'עד ') + date + time;
+}
+// שורה קצרה: בלי שם הלקוח שכבר כתוב לידה
+export function shortText(p) {
+  const s = String(p.text || '').replace(/\s+/g, ' ').trim(), m = /^([^–:.]{2,40}?)(?: \([^)]*\))?\s*[–:]\s+/.exec(s);
+  const cut = m && p.client && m[1].split(' ').some((w) => w.length > 2 && String(p.client).includes(w)) ? s.slice(m[0].length) : s;
+  return cut.replace(/^דחוף[:,]?\s+(?=[א-ת\d])/, '');
+}
+// כל מה שמחכה לאדם, ברשימה אחת לפי מועד. waiting = ביטוחים, חתימות והגשות מלוח הבטחונות.
+export function dayRows(data, me, gone = {}, waiting = [], now = new Date()) {
+  const w = waitingParts(data, me, gone, now), rows = [], seen = new Set();
+  for (const p of w.mine) {
+    const due = dueOf(p, data.hides, now);
+    rows.push({ key: 'p:' + p.id, kind: p.kind === 'task' || p.kind === 'approval' ? p.kind : 'question', name: p.client || 'כללי', text: shortText(p), group: dayGroup(due, now), due, hot: !due && /דחוף/.test(p.text || ''), label: dueLabel(due, now) || (/דחוף/.test(p.text || '') ? 'דחוף' : ''), late: !!due && due.at < dayStart(now), at: String(p.createdAt || ''), p });
+  }
+  for (const x of waiting) rows.push({ kind: 'board', group: x.red ? 'today' : 'none', label: x.red ? 'מחכה לך' : 'ביקשת', late: !!x.red, at: '', due: null, ...x });
+  const client = (list, label, group, late) => list.forEach((c) => {
+    if (seen.has(c.row)) return; seen.add(c.row);
+    rows.push({ key: 'c:' + c.row, kind: 'client', name: c.name, text: String(c.notes || c.claudeDocs || c.stage).replace(/\s+/g, ' ').trim(), group, label, late, at: '', due: null, c });
+  });
+  client(w.urgent, 'דחוף', 'today', false);
+  client(w.late, 'תאריך עבר', 'today', true);
+  client(w.halted, 'מחכה להנחיה', 'none', false);
+  // בתוך "להיום": שעה קרובה, מועד שעבר, היום בלי שעה, מחכה לך, דחוף, תאריך ביצוע שעבר
+  const rank = (r) => (r.group !== 'today' ? 0 : r.due ? (r.late ? 1 : r.due.time ? 0 : 2) : r.kind === 'board' ? 3 : r.late ? 5 : 4);
+  return rows.sort((x, y) => rank(x) - rank(y) || !!y.hot - !!x.hot || (x.due?.at || 0) - (y.due?.at || 0) || (x.due?.time || '99').localeCompare(y.due?.time || '99') || x.at.localeCompare(y.at));
 }
 
 export function pcState(system, now = new Date()) {

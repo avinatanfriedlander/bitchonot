@@ -26,10 +26,11 @@ const drafts = (() => { try { return JSON.parse(sessionStorage.getItem('lb-draft
 function setDraft(id, v) { if (v) drafts[id] = v; else delete drafts[id]; try { sessionStorage.setItem('lb-drafts', JSON.stringify(drafts)); } catch {} }
 const today = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
 
-const S = { me: '', viewAs: '', tab: 'waiting', q: '', mgr: 'הכל', station: '', urgent: false, late: false, noOwner: false, data: null, err: '', openRow: null, gone: {}, loading: false, tk: '', tkc: '', noteOpen: {}, grp: {}, shot: null, meetOpen: false, move: '' };
+const S = { me: '', viewAs: '', tab: 'waiting', q: '', mgr: 'הכל', station: '', urgent: false, late: false, noOwner: false, data: null, err: '', openRow: null, gone: {}, loading: false, tk: '', tkc: '', noteOpen: {}, grp: {}, shot: null, meetOpen: false, move: '', day: '', open: '', all: false, stale: false, task: false };
 let root = null, opts = null, dlg = null, timer = null;
 
 const clients = () => K.clients(S.data);
+const syncBoard = () => { if (S.data && opts?.card) S.data.boardDue = opts.card.boardDues(clients().map((c) => c.name)); };
 const parts = () => K.waitingParts(S.data, S.viewAs, S.gone, today());
 const hidden = (key) => !!S.data && S.data.hides.includes(key);
 const clientKey = (c) => K.clientKey(c, S.viewAs);
@@ -66,7 +67,13 @@ export async function load() {
 const insList = () => opts?.insWaiting?.(S.viewAs || S.me) || [];
 const bankList = () => opts?.card?.waiting(S.viewAs || S.me) || [];
 const signList = () => opts?.card?.signings() || [];
-export const waitingCount = () => (S.data ? parts().total : 0) + insList().length + bankList().length + signList().length;
+const boardRows = () => [
+  ...signList().map((f) => ({ key: 's:' + f.id, red: true, name: f.sheet_name, text: `חתימת חוזה ב-${K.toSheetDate(f.contract_date)}`, html: () => opts.card.signingCard(f) })),
+  ...insList().map((x) => ({ key: 'i:' + x.item.id, red: x.item.ins_status === 'needs_id' || x.item.ins_status === 'ready', name: x.client.name, text: x.item.title, html: () => insCard(x) })),
+  ...bankList().map((x) => ({ key: 'b:' + x.row.id, red: x.row.status !== 'requested', name: x.file.sheet_name, text: `הגשה ל${x.row.bank}`, html: () => opts.card.waitingCard(x) })),
+];
+const dayList = () => K.dayRows(S.data, S.viewAs, S.gone, boardRows());
+export const waitingCount = () => (syncBoard(), S.data ? dayList().filter((r) => r.group !== 'stale').length : insList().length + bankList().length + signList().length);
 // שורות ביטוח וחתימה ירוקה מלוח הבטחונות: אדום = מחכה לפעולה שלך, כתום = ביקשת וקלוד עוד לא טיפל
 function insCard({ item, client, kind }) {
   const red = item.ins_status === 'needs_id' || item.ins_status === 'ready';
@@ -81,14 +88,6 @@ function insCard({ item, client, kind }) {
 
 // ===== תצוגות =====
 const stationTag = (c) => { const s = K.stationOf(c.stage); return s === K.NOWHERE ? c.stage : s.name; };
-function clientCard(c, why, canHide) {
-  const late = K.isLate(c, today());
-  return `<div class="k-card k-pick" data-krow="${c.row}" tabindex="0" role="button">` +
-    `<div class="k-row"><span class="k-name">${esc(c.name)}</span>${c.urgent ? '<span class="k-tag hot">דחוף</span>' : ''}${late ? '<span class="k-tag late">תאריך ביצוע עבר</span>' : ''}${opts.card?.tag(c) || ''}` +
-    `<span class="k-tag st">${esc(stationTag(c))}</span>${K.isContractorLoan(c) ? '<span class="k-tag">הלוואת קבלן</span>' : ''}${K.hasOwner(c) ? `<span class="k-tag ${K.ownerClass(c.mgr)}">${esc(c.mgr)}</span>` : '<span class="k-tag warn">בלי אחראי</span>'}${c.claude && !c.claude.includes('איסוף מסמכים') ? `<span class="k-tag">${esc(c.claude)}</span>` : ''}` +
-    (canHide ? `<button class="k-hide" type="button" data-khide="${c.row}" aria-label="להוריד את ${esc(c.name)} מהרשימה">להוריד מהרשימה</button>` : '') + '</div>' +
-    (why ? `<p class="k-note">${esc(why)}</p>` : c.notes ? `<p class="k-note">${esc(String(c.notes).slice(0, 220))}</p>` : '') + '</div>';
-}
 // בחירת אחראי במקום, נשמרת מיד בגיליון. "ממתינים" ו"משימות כלליות" נשארים כמו שהם בגיליון.
 const ownCls = (c) => `k-own ${K.hasOwner(c) ? K.ownerClass(c.mgr) : 'none'}`.trim();
 function ownerSelect(c, id = '') {
@@ -118,28 +117,43 @@ function groups(list, auto) {
     return `<details class="k-sec k-grp"${S.grp[s.id] ?? auto ? ' open' : ''}><summary data-kgrp="${s.id}"><b>${esc(s.name)}</b><span class="k-n">${own.length}</span>${hot ? `<span class="k-tag hot">${hot === 1 ? 'אחד דחוף' : `${hot} דחופים`}</span>` : ''}</summary><div class="k-lis">${own.map(clientRow).join('')}</div></details>`;
   }).join('');
 }
-function lateCard(c) {
-  return `<div class="k-card"><div class="k-row"><button class="k-name k-link" type="button" data-krow="${c.row}">${esc(c.name)}</button><span class="k-tag late">תאריך ביצוע: ${esc(c.dueRaw)}</span><span class="k-tag st">${esc(stationTag(c))}</span></div>` +
-    '<div class="k-late-edit">' + (K.canEditExec(S.data) ? `<input type="date" id="kld-${c.row}" value="${K.toInputDate(c.due)}" aria-label="תאריך ביצוע חדש">` +
+// ===== "היום שלי" (R72): שורה נמוכה לכל דבר, והפרטים נפתחים בלחיצה =====
+function lateBox(c) {
+  return `<div class="k-late-edit"><b>תאריך ביצוע: ${esc(c.dueRaw)}</b>` + (c.boardId ? `<button class="k-btn pur" type="button" data-kins="${esc(c.boardId)}">שנה תאריך בבטחונות</button>` : K.canEditExec(S.data) ? `<input type="date" id="kld-${c.row}" value="${K.toInputDate(c.due)}" aria-label="תאריך ביצוע חדש">` +
     `<button class="k-btn pur" type="button" data-klatesave="${c.row}">עדכן תאריך</button>` : '<span class="k-sub" style="margin:0">את התאריך משנים כרגע רק בגיליון.</span>') +
-    `<button class="k-btn alt" type="button" data-klatehide="${c.row}">ראיתי, להסתיר</button></div></div>`;
+    `<button class="k-btn alt" type="button" data-klatehide="${c.row}">ראיתי, להסתיר</button></div>`;
+}
+function clientDetail(c) {
+  return `<div class="k-row"><span class="k-tag st">${esc(stationTag(c))}</span>${K.hasOwner(c) ? `<span class="k-tag ${K.ownerClass(c.mgr)}">${esc(c.mgr)}</span>` : '<span class="k-tag warn">בלי אחראי – מופיע אצל שניכם</span>'}${opts.card?.tag(c) || ''}</div>` +
+    `<p class="k-text">${esc(c.claude.includes('⏸') ? c.claudeDocs || c.notes : c.notes) || 'אין הערות בגיליון.'}</p>` + (K.isLate(c, today()) && !hidden(K.lateKey(c)) ? lateBox(c) : '') +
+    `<div class="k-row d-acts"><button class="k-btn pur" type="button" data-krow="${c.row}">פתח את התיק</button><button class="k-btn alt" type="button" data-khide="${c.row}">להוריד מהרשימה</button></div>`;
+}
+const rowDetail = (r) => (r.p ? pendingDetail(r.p, r) : r.c ? clientDetail(r.c) : r.html());
+function dayRow(r) {
+  const open = S.open === r.key, k = esc(r.key), id = 'd-' + k;
+  const act = r.kind === 'task' ? `<button class="k-btn d-do" type="button" data-kdone="${esc(r.p.id)}" aria-label="ביצעתי: ${esc(r.name)}">ביצעתי</button>`
+    : `<button class="k-btn d-do alt" type="button" data-kopen="${k}" tabindex="-1" aria-hidden="true">${r.kind === 'question' ? 'לענות' : r.kind === 'approval' ? 'לאשר' : 'לפתוח'}</button>`;
+  return `<div class="d-item${open ? ' open' : ''}"><div class="d-row"><button class="d-main" type="button" data-kopen="${k}" aria-expanded="${open}"${open ? ` aria-controls="${id}"` : ''}>` +
+    `<span class="d-when${r.late ? ' late' : ''}${r.hot ? ' hot' : ''}">${esc(r.label || (r.at ? K.since(r.at) : ''))}</span><b class="d-name">${esc(r.name)}</b><span class="d-text">${esc(r.text)}</span></button>${act}<i class="d-chev" aria-hidden="true"></i></div>` +
+    (open ? `<div class="d-more" id="${id}">${rowDetail(r)}</div>` : '') + '</div>';
 }
 function noteBox(p) {
   if (!(S.noteOpen[p.id] ?? drafts[p.id])) return '';
   return `<textarea id="kans-${esc(p.id)}" placeholder="כתוב לקלוד מה אתה רוצה. למשל: עשיתי חלקית, תזכיר לי ביום ראשון" style="margin-top:8px">${esc(drafts[p.id])}</textarea>` +
     `<div class="k-row" style="margin-top:6px"><button class="k-btn" type="button" data-kans="${esc(p.id)}">שלח התייחסות</button></div>`;
 }
-function pendingCard(p) {
+function pendingDetail(p, r) {
+  const opts2 = String(p.options || '').split('|').map((o) => o.trim()).filter(Boolean), id = esc(p.id);
   const kind = p.kind === 'approval' ? 'אישור לשליחה או מחיקה' : p.kind === 'task' ? 'משימה שלך' : 'שאלה מקלוד';
-  const opts2 = String(p.options || '').split('|').map((o) => o.trim()).filter(Boolean);
-  const id = esc(p.id);
+  const no = `<button class="k-btn alt" type="button" data-kdone="${id}">לא רלוונטי</button>`, note = `<button class="k-btn alt" type="button" data-knote="${id}">לכתוב לקלוד</button>`;
   let act;
-  if (p.kind === 'approval') act = `<p class="k-info">כדי לאשר: העתק את הנוסח, הדבק אותו בצ'אט של Claude ושלח. הלחיצות כאן לא מאשרות כלום. כשהאישור יבוצע, הפריט יירד לבד.</p><div class="k-row"><button class="k-btn pur" type="button" data-kcopy="${id}">העתק נוסח אישור</button><button class="k-btn alt" type="button" data-kdone="${id}">לא רלוונטי</button><button class="k-btn alt" type="button" data-knote="${id}">התייחסות</button></div>` + noteBox(p);
-  else if (p.kind === 'task') act = `<div class="k-row"><button class="k-btn" type="button" data-kdone="${id}">ביצעתי</button><button class="k-btn alt" type="button" data-knote="${id}">התייחסות</button><button class="k-btn alt" type="button" data-kdone="${id}">לא רלוונטי</button></div>` + noteBox(p);
+  if (p.kind === 'approval') act = `<p class="k-info">כדי לאשר: העתק את הנוסח, הדבק אותו בצ'אט של Claude ושלח. הלחיצות כאן לא מאשרות כלום. כשהאישור יבוצע, הפריט יירד לבד.</p><div class="k-row d-acts"><button class="k-btn pur" type="button" data-kcopy="${id}">העתק נוסח אישור</button>${note}${no}</div>` + noteBox(p);
+  else if (p.kind === 'task') act = `<div class="k-row d-acts">${note}${no}</div>` + noteBox(p);
   else act = (opts2.length ? '<div class="k-row">' + opts2.map((o) => `<button class="k-btn alt" type="button" data-kans="${id}" data-kval="${esc(o)}">${esc(o)}</button>`).join('') + '</div>' : '') +
-    `<textarea id="kans-${id}" placeholder="או כתוב תשובה חופשית">${esc(drafts[p.id])}</textarea><div class="k-row" style="margin-top:6px"><button class="k-btn" type="button" data-kans="${id}">שלח תשובה</button><button class="k-btn alt" type="button" data-kdone="${id}">לא רלוונטי</button></div>`;
-  return `<div class="k-card"><div class="k-row"><span class="k-tag ${p.kind === 'approval' ? 'hot' : ''}">${kind}</span>${p.client ? `<span class="k-name">${esc(p.client)}</span>` : ''}<span class="k-tag">${esc(K.since(p.createdAt))}</span></div>` +
-    `<p class="k-text">${esc(p.text)}</p>${act}</div>`;
+    `<textarea id="kans-${id}" aria-label="תשובה לקלוד" placeholder="${opts2.length ? 'או כתוב תשובה חופשית' : 'כתוב תשובה לקלוד'}" style="margin-top:8px">${esc(drafts[p.id])}</textarea><div class="k-row d-acts"><button class="k-btn" type="button" data-kans="${id}">שלח תשובה</button>${no}</div>`;
+  const set = r.due?.type === 'set';
+  return `<p class="k-text">${esc(p.text)}</p>${act}<div class="k-row d-due"><label for="kdue-${id}">מועד:</label><input type="date" id="kdue-${id}" value="${K.toInputDate(r.due?.at)}"><button class="k-btn alt" type="button" data-kdue="${id}">קבע מועד</button>` +
+    (set ? `<button class="k-btn quiet" type="button" data-kdueoff="${id}">בטל את המועד שקבעתי</button>` : '') + `<span class="k-sub">${kind} · נכתב ${esc(K.since(p.createdAt))}</span></div>`;
 }
 const errBox = () => (S.err ? `<div class="k-err">${esc(S.err)}</div>` : '');
 
@@ -162,29 +176,31 @@ function taskBox() {
 }
 function head() {
   const pc = K.pcState(S.data?.system);
-  return `<div class="k-head"><div class="k-me" role="group" aria-label="של מי להציג">` +
+  const day = S.tab === 'waiting';
+  return `<div class="k-head${day ? ' d-head' : ''}">${day ? '<h1 class="d-title">היום שלי</h1>' : ''}<div class="k-me" role="group" aria-label="של מי להציג">` +
     ['אבינתן', 'רפאל'].map((n) => `<button type="button" data-kme="${n}" aria-pressed="${S.viewAs === n}">${n}</button>`).join('') +
-    `</div><button class="k-dot ${pc.cls}" id="kpc" type="button" title="מצב המחשב הנייח"><i></i><span>${pc.cls === 'ok' ? 'המחשב פועל' : pc.cls === 'bad' ? 'המחשב לא מגיב' : 'לא מחובר'}</span></button></div>`;
+    `</div>${day ? `<button class="k-btn alt d-new" type="button" id="ktkOpen" aria-expanded="${!!(S.task || S.tk || S.shot)}">משימה לקלוד</button>` : ''}<button class="k-dot ${pc.cls}" id="kpc" type="button" title="מצב המחשב הנייח"><i></i><span>${pc.cls === 'ok' ? 'המחשב פועל' : pc.cls === 'bad' ? 'המחשב לא מגיב' : 'לא מחובר'}</span></button></div>`;
 }
+const FIRST = 10; // כמה שורות "בלי מועד" מוצגות לפני "הצג עוד"
 function viewWaiting() {
-  const w = parts();
-  const sec = (title, sub, list, fn) => `<h2>${title} <small>${sub}</small></h2>` + (list.length ? list.map(fn).join('') : '<div class="k-empty">אין כאן כלום כרגע.</div>');
-  const upd = S.data ? new Date(S.data.at) : null;
-  const ins = insList(), banks = bankList(), signs = signList(), total = w.total + ins.length + banks.length + signs.length;
-  return `<p class="k-hello">${total ? `יש ${total} דברים שמחכים ל${esc(S.viewAs)}` : `אין כרגע שום דבר שמחכה ל${esc(S.viewAs)}`}</p>` +
-    `<p class="k-sub">מהישן לחדש${upd && !isNaN(upd) ? '. עודכן ב-' + upd.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' }) : ''}. דחוף = מסומן "דחוף" בעמודה "תיעדוף יומי" בגיליון.</p>` +
-    errBox() +
-    (signs.length ? '<h2>חתימת חוזה בימים הקרובים</h2>' + signs.map(opts.card.signingCard).join('') : '') +
-    (ins.length ? `<h2>ביטוחים וחתימות <small>מלוח הבטחונות. אדום = מחכה לפעולה שלך</small></h2>` + ins.map(insCard).join('') : '') +
-    (banks.length ? '<h2>הגשות לבנקים <small>אדום = מחכה לפעולה שלך</small></h2>' + banks.map(opts.card.waitingCard).join('') : '') +
-    taskBox() +
-    sec('שאלות, החלטות ואישורים', 'מקלוד. אחרי שעונים, זה יורד מהרשימה', w.mine, pendingCard) +
-    sec('דחופים', 'מסומנים "דחוף" בגיליון. בלי אחראי = מופיע אצל שניכם. לשנות: לחיצה על התיק', w.urgent, (c) => clientCard(c, '', true)) +
-    (S.viewAs === 'אבינתן' ? sec('קלוד מחכה להנחיה ממך', 'סטטוס ⏸️ בגיליון', w.halted, (c) => clientCard(c, c.claudeDocs || c.notes, true)) : '') +
-    sec('תאריך ביצוע עבר', 'עדכן תאריך, או הסתר אם זה בסדר', w.late, lateCard) +
-    (S.viewAs === 'אבינתן' ? `<h2>ממתינים לפגישה איתך <small>${w.meeting.length} תיקים</small></h2><details class="k-card"${S.meetOpen ? ' open' : ''} id="kmeetBox"><summary>הצג את הרשימה</summary>${w.meeting.map((c) => clientCard(c, '', true)).join('')}</details>` : '') +
-    (w.off.length ? `<h2>הורדו מהרשימה <small>${w.off.length} תיקים. חוזרים לבד כשהשלב בתיק משתנה</small></h2><details class="k-card"><summary>הצג</summary>` +
-      w.off.map((c) => `<div class="k-row k-req"><span class="k-name" style="font-size:16px">${esc(c.name)}</span><span class="k-tag">${esc(c.stage)}</span><button class="k-hide" type="button" data-kunhide="${c.row}">להחזיר לרשימה</button></div>`).join('') + '</details>' : '');
+  const rows = S.data ? dayList() : [], live = rows.filter((r) => r.group !== 'stale'), stale = rows.filter((r) => r.group === 'stale');
+  const w = parts(), of = (g) => live.filter((r) => r.group === g), qs = live.filter((r) => r.kind === 'question');
+  const chip = (k, name, n) => `<button class="d-chip ${k}" type="button" data-kday="${k}" aria-pressed="${S.day === k}">${name}<b>${n}</b></button>`;
+  const show = S.day === 'question' ? qs : live;
+  const group = ([k, name]) => {
+    if (['today', 'week', 'none'].includes(S.day) && S.day !== k) return '';
+    const list = show.filter((r) => r.group === k);
+    if (!list.length) return k === 'today' && S.day !== 'question' || S.day === k ? `<section class="d-grp ${k}"><h2>${name}</h2><div class="k-empty">${S.data ? 'אין כאן כלום כרגע.' : S.err ? 'אי אפשר לטעון כרגע.' : 'טוען…'}</div></section>` : '';
+    const cut = k === 'none' && !S.all && !S.day ? list.slice(0, FIRST) : list, rest = list.length - cut.length;
+    return `<section class="d-grp ${k}"><h2>${name}</h2>${cut.map(dayRow).join('')}${rest ? `<button class="k-btn alt d-all" type="button" data-kall>הצג עוד ${rest}</button>` : ''}</section>`;
+  };
+  return errBox() + (S.task || S.tk || S.shot ? taskBox() : '') +
+    `<div class="d-chips" role="group" aria-label="סינון המשימות">${chip('today', 'להיום', of('today').length)}${chip('week', 'השבוע', of('week').length)}${chip('question', 'שאלות מקלוד', qs.length)}${chip('none', 'בלי מועד', of('none').length)}</div>` +
+    K.DAY_GROUPS.map(group).join('') +
+    (stale.length && !S.day ? `<details class="k-sec d-stale"${S.stale ? ' open' : ''} id="kstale"><summary><b>אולי כבר לא רלוונטי (${stale.length})</b></summary><div class="k-sec-body"><p class="k-sub">הפגישה או היום שכתובים כאן כבר עברו. שום דבר לא נמחק לבד. עדיין צריך? פתח וקבע מועד.</p>${stale.map(dayRow).join('')}</div></details>` : '') +
+    (S.viewAs === 'אבינתן' && w.meeting.length ? `<details class="k-sec"${S.meetOpen ? ' open' : ''} id="kmeetBox"><summary><b>ממתינים לפגישה איתך (${w.meeting.length})</b></summary><div class="k-lis">${w.meeting.map(clientRow).join('')}</div></details>` : '') +
+    (w.off.length ? `<details class="k-sec"><summary><b>הורדו מהרשימה (${w.off.length})</b><span>חוזרים לבד כשהשלב בתיק משתנה</span></summary><div class="k-sec-body">` +
+      w.off.map((c) => `<div class="k-row k-req"><span class="k-name" style="font-size:16px">${esc(c.name)}</span><span class="k-tag">${esc(c.stage)}</span><button class="k-hide" type="button" data-kunhide="${c.row}">להחזיר לרשימה</button></div>`).join('') + '</div></details>' : '');
 }
 function viewClients() {
   const all = clients();
@@ -260,7 +276,7 @@ function clientDialog(c) {
   const reqs = S.data.requests.filter((r) => Number(r.row) === c.row && r.client === c.name).sort((x, y) => String(y.at).localeCompare(String(x.at)));
   const f = (k, v) => (v ? `<dt>${k}</dt><dd>${esc(v)}</dd>` : '');
   const msg = S.data.messages.filter((m) => m.client === c.name).sort((x, y) => String(y.at).localeCompare(String(x.at)))[0];
-  const facts = `${f('תאריך ביצוע משכנתא', c.mortgageExec)}${f('מתפעלת', c.op)}${f('סוג עסקה', c.deal)}${f('עדכון מסמכים מקלוד', c.claudeDocs)}${f('הוגשו לבנקים', c.submitted)}${f('איזה בנק נסגר', c.bankClosed)}${f('תוקף אישור', c.expiry)}${f('ביטוח', c.insurance)}${f('הערות לרוחמי', c.ruchami)}`;
+  const facts = `${f('תאריך ביצוע משכנתא', c.boardId ? '' : c.mortgageExec)}${f('מתפעלת', c.op)}${f('סוג עסקה', c.deal)}${f('עדכון מסמכים מקלוד', c.claudeDocs)}${f('הוגשו לבנקים', c.submitted)}${f('איזה בנק נסגר', c.bankClosed)}${f('תוקף אישור', c.expiry)}${f('ביטוח', c.insurance)}${f('הערות לרוחמי', c.ruchami)}`;
   return `<h3>${esc(c.name)}</h3><div class="k-row">${c.urgent ? '<span class="k-tag hot">דחוף</span>' : ''}<span class="k-tag st" id="kstg">${esc(stationTag(c))}</span><span class="k-row k-end"><label for="kownTop">אחראי:</label>${ownerSelect(c, 'kownTop')}</span></div>` + (opts.card?.html(c) || '') +
     (facts ? K.section('facts', 'פרטים מהגיליון', esc([c.deal, c.op && `מתפעלת: ${c.op}`].filter(Boolean).join(' · ')), `<dl>${facts}</dl>`) : '') +
     meetingsBox(c) +
@@ -270,7 +286,7 @@ function clientDialog(c) {
       `<label for="kfC">שלב</label><select id="kfC">${optionsFor('C', c.stage, distinct('C'))}</select>` +
       `<label for="kfF">תיעדוף יומי</label><select id="kfF">${optionsFor('F', c.prio, distinct('F'))}</select>` +
       `<label for="kfG">מנהל תיק</label><select id="kfG">${optionsFor('G', String(c.mgrRaw).trim(), distinct('G'))}</select>` +
-      (K.canEditExec(S.data) ? `<label for="kfK">תאריך ביצוע</label><input id="kfK" type="date" value="${K.toInputDate(c.exec)}">` : '<label>תאריך ביצוע</label><span>משנים כרגע רק בגיליון</span>') +
+      (c.boardId ? `<label>תאריך ביצוע</label><span>${esc(c.dueRaw)}, מלוח הבטחונות. משנים אותו שם.</span>` : K.canEditExec(S.data) ? `<label for="kfK">תאריך ביצוע</label><input id="kfK" type="date" value="${K.toInputDate(c.exec)}">` : '<label>תאריך ביצוע</label><span>משנים כרגע רק בגיליון</span>') +
       `<label for="kfE">הערות</label><textarea id="kfE">${esc(c.notes)}</textarea>` +
     '</div><div class="k-row" style="margin-top:10px"><button class="k-btn pur" id="ksave" type="button">שמור בגיליון</button></div>' +
     K.section('acts', 'בקשה מקלוד על הלקוח', 'חידוש ניירת, מכתב מסכם ועוד', '<p class="k-info">לוחצים על פעולה, וקלוד מבצע אותה בסבב הבא של המחשב הנייח. שליחה החוצה תחכה לאישור שלך בצ\'אט של Claude.</p>' +
@@ -284,7 +300,7 @@ export function render() {
   if (!root || !root.isConnected) return;
   const a = document.activeElement, aid = a?.id, pos = a?.selectionStart;
   // לא מוחקים משהו באמצע כתיבה
-  if (aid && root.contains(a) && (aid.startsWith('kans-') || aid.startsWith('kld-') || aid === 'ktk' || aid === 'ktkc' || aid === 'kmv')) return;
+  if (aid && root.contains(a) && (aid.startsWith('kans-') || aid.startsWith('kld-') || aid.startsWith('kdue-') || aid === 'ktk' || aid === 'ktkc' || aid === 'kmv')) return;
   if (a?.dataset?.kown && root.contains(a)) return;
   root.innerHTML = head() + (S.tab === 'clients' ? viewClients() : S.tab === 'system' ? viewSystem() : viewWaiting());
   if (aid === 'kq' && $('kq')) { $('kq').focus(); try { $('kq').setSelectionRange(pos, pos); } catch {} }
@@ -378,6 +394,16 @@ function answer(id, val, done) {
   S.gone[id] = true; document.activeElement?.blur(); render();
   run('answerPending', [id, val || '', !!done], () => { setDraft(id, ''); toast(done ? 'סומן. ירד מהרשימה' : 'התשובה נשלחה לקלוד'); }, () => { delete S.gone[id]; render(); });
 }
+// מועד שקבעתם נשמר בגיליון, ברשימת ההסתרות של האתר, ולכן מופיע אצל שניכם
+function setDue(id, day) {
+  const was = S.data.hides.slice(), old = K.dueHides(S.data, id), key = day && K.dueHide(id, day);
+  if (key && old.includes(key)) { toast('זה כבר המועד'); return; }
+  S.data.hides = was.filter((k) => !old.includes(k)).concat(key || []); document.activeElement?.blur(); render();
+  (async () => {
+    try { if (key) await opts.call('hideItem', [key]); for (const k of old) await opts.call('unhideItem', [k]); toast(key ? 'המועד נשמר' : 'המועד שקבעת בוטל'); }
+    catch (e) { S.data.hides = was; render(); toast(e?.message || 'המועד לא נשמר. נסה שוב.', true); }
+  })();
+}
 function lateSave(row) {
   const c = byRow(row); if (!c) return; const v = K.toSheetDate($('kld-' + row).value);
   if (!v) { toast('בחר תאריך קודם', true); return; }
@@ -391,7 +417,14 @@ function onClick(e) {
   const ds = t.dataset;
   if ((ds.kc === 'open-board' || ds.kc === 'open-intake') && !okToLeave()) return;
   if (dlg.contains(t) && ds.kc && byRow(S.openRow)) { opts.card.onClick(e, byRow(S.openRow)); return; }
-  if (ds.kme) { S.viewAs = ds.kme; store.set('view', S.viewAs); render(); }
+  if (ds.kopen || ds.kday || ds.kall !== undefined || t.id === 'ktkOpen') document.activeElement?.blur(); // כדי שהמסך יתעדכן גם אחרי הקלדה
+  if (ds.kopen) { S.open = S.open === ds.kopen ? '' : ds.kopen; render(); [...root.querySelectorAll('.d-main')].find((x) => x.dataset.kopen === ds.kopen)?.focus({ preventScroll: true }); }
+  else if (ds.kday) { S.day = S.day === ds.kday ? '' : ds.kday; render(); root.querySelector(`[data-kday="${ds.kday}"]`)?.focus({ preventScroll: true }); }
+  else if (ds.kall !== undefined) { S.all = true; render(); }
+  else if (ds.kdue) { const v = $('kdue-' + ds.kdue).value; if (v) setDue(ds.kdue, v); else toast('בחר תאריך קודם', true); }
+  else if (ds.kdueoff) setDue(ds.kdueoff, '');
+  else if (t.id === 'ktkOpen') { if (S.tk || S.shot) { $('ktk')?.focus(); return; } S.task = !S.task; render(); $(S.task ? 'ktk' : 'ktkOpen')?.focus(); }
+  else if (ds.kme) { S.open = ''; S.all = false; S.viewAs = ds.kme; store.set('view', S.viewAs); render(); }
   else if (ds.kstation !== undefined) { S.station = S.station === ds.kstation ? '' : ds.kstation; S.grp = {}; render(); root.querySelector(`[data-kstation="${ds.kstation}"]`)?.focus({ preventScroll: true });
     const f = root.querySelector('.k-filters'); if (S.station && f?.getBoundingClientRect().top > innerHeight * 0.55) f.scrollIntoView({ block: 'start' }); }
   else if (ds.kmgr) { S.mgr = ds.kmgr; S.grp = {}; render(); root.querySelector(`[data-kmgr="${ds.kmgr}"]`)?.focus({ preventScroll: true }); }
@@ -444,7 +477,7 @@ export function mountControl(el, o) {
     root.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.dataset?.krow && e.target.matches('.k-card, .k-li')) { e.preventDefault(); openClient(+e.target.dataset.krow); } });
     root.addEventListener('input', (e) => { if (e.target.id === 'kq') { S.q = e.target.value; S.grp = {}; render(); } else if (e.target.id.startsWith('kans-')) setDraft(e.target.id.slice(5), e.target.value); else if (e.target.id === 'ktk') S.tk = e.target.value; else if (e.target.id === 'ktkc') S.tkc = e.target.value; });
     root.addEventListener('change', (e) => { if (e.target.dataset?.kown) saveOwner(e.target); else if (e.target.id === 'kmv') S.move = e.target.value; else if (e.target.id === 'ktkf') { readShot(e.target.files?.[0]); e.target.value = ''; } });
-    root.addEventListener('toggle', (e) => { if (e.target.id === 'kmeetBox') S.meetOpen = e.target.open; }, true);
+    root.addEventListener('toggle', (e) => { if (e.target.id === 'kmeetBox') S.meetOpen = e.target.open; else if (e.target.id === 'kstale') S.stale = e.target.open; }, true);
   }
 }
 // שינוי לשונית. root=null כשחוזרים ל"בטחונות" (הנתונים ממשיכים להתעדכן בשביל המספר).
