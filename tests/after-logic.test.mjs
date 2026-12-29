@@ -23,6 +23,11 @@ test('משימה שהיא לא שחרור: לאחראי, ואם הוא לא מה
   assert.deepEqual(A.reminderPlan(T({ due_on: '2027-01-05', owner: 'אבינתן' }), '2026-12-29').to, ['אבינתן']);
   assert.deepEqual(A.reminderPlan(T({ due_on: '2027-01-05', owner: 'עו״ד' }), '2026-12-29').to, ['רפאל']);
 });
+test('הון עצמי: 3 שבועות לפני, רק לאבינתן, ומשבת מקדימים לחמישי', () => {
+  assert.deepEqual(A.reminderPlan(T({ kind: 'equity', due_on: '2027-02-06', owner: 'לקוח' }), '2026-12-29'), { on: '2027-01-14', to: ['אבינתן'] });
+  assert.equal(A.reminderPlan(T({ kind: 'equity', due_on: '2027-01-15' }), '2026-12-29').on, '2026-12-29');
+  assert.equal(A.missingDate(T({ kind: 'equity' })), true); assert.equal(A.groupOf([T({ kind: 'equity' })]), 'more');
+});
 test('סכום', () => {
   assert.equal(A.parseMoney('163,873 ₪'), 163873); assert.equal(A.parseMoney('0'), null); assert.equal(A.parseMoney('-5'), null); assert.equal(A.parseMoney('אלף'), null); assert.equal(A.money(163873), '163,873 ₪');
 });
