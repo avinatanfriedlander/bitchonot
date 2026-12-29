@@ -44,6 +44,9 @@ test('matchesSearch matches part of the name with surrounding spaces', () => {
   assert.equal(matchesSearch({ name: 'משפחת לוי', lawyer: 'דנה כהן' }, 'דנה'), true);
   assert.equal(matchesSearch({ name: 'משפחת לוי' }, 'כהן'), false);
   assert.equal(matchesSearch({ name: 'משפחת לוי' }, '   '), true);
+  assert.equal(matchesSearch({ name: 'משפחת בן דוד' }, 'דוד  בן'), true);
+  assert.equal(matchesSearch({ name: 'תורג׳מן' }, "תורג'מן"), true);
+  assert.equal(matchesSearch({ name: 'לוי', bank: 'דיסקונט' }, 'דיסקונט לוי'), true);
 });
 
 test('defaultReminderText', () => {
@@ -98,7 +101,7 @@ test('insWaiting: only my open requests, red first, archived clients skipped', (
   assert.deepEqual(insWaiting(items, clients, 'אבינתן').map((x) => x.item.id), ['d']);
 });
 
-import { isSignItem, signTag } from '../src/logic.js';
+import { canOpenSign, isNearDone, remindersToday, isSignItem, signTag } from '../src/logic.js';
 const SIGN = 'תשלומים המגיעים לנו לפי חוק המכר (ליווי לאומי) / התחייבות להסבת ערבות (ליווי אחר)';
 
 test('isSignItem: only the Leumi "תשלומים המגיעים / הסבת ערבות" row', () => {
@@ -116,6 +119,16 @@ test('signTag: requested / ready / sent, nothing when done', () => {
   assert.deepEqual(signTag({ ins_status: 'ready', ins_note: 'התחייבות להסבת ערבות' }), { cls: 'ins-id', text: 'טיוטה מוכנה – לשלוח ללקוחות · התחייבות להסבת ערבות' });
   assert.deepEqual(signTag({ ins_status: 'sent', ins_at: at, ins_note: 'תשלומים המגיעים' }), { cls: 'ins-sent', text: 'נשלח לחתימה · 21.12 · תשלומים המגיעים' });
   assert.equal(signTag({ ins_status: 'ready', done: true }), null);
+});
+
+test('canOpenSign: only my own sign request that was not prepared yet', () => {
+  const row = { title: 'התחייבות להסבת ערבות (ליווי בנק אחר)', ins_status: 'requested', ins_by: 'רפאל' };
+  assert.equal(canOpenSign(row, 'רפאל'), true);
+  assert.equal(canOpenSign(row, 'אבינתן פרידלנדר'), false);
+  assert.equal(canOpenSign(row, ''), false);
+  assert.equal(canOpenSign({ ...row, ins_status: 'ready' }, 'רפאל'), false);
+  assert.equal(canOpenSign({ ...row, done: true }, 'רפאל'), false);
+  assert.equal(canOpenSign({ ...row, title: 'ביטוח חיים' }, 'רפאל'), false);
 });
 
 test('insWaiting: a ready sign draft is red (first) and marked kind=sign', () => {
@@ -241,7 +254,8 @@ test('איך חותמים: only affidavit / notary power of attorney, only Disco
   const d = { bank: 'דיסקונט' }, m = { bank: 'מזרחי טפחות' };
   assert.equal(isLawyerItem({ title: 'תצהיר דירה יחידה' }, d), true);
   assert.equal(isLawyerItem({ title: 'ייפוי כוח נוטריוני / בלתי חוזר + אימות' }, m), true);
-  assert.equal(isLawyerItem({ title: 'ייפוי כוח בלתי חוזר' }, d), true);
+  assert.equal(isLawyerItem({ title: 'ייפוי כוח בלתי חוזר' }, d), false); // דיסקונט: בלי עורך דין (R73)
+  assert.equal(isLawyerItem({ title: 'ייפוי כוח בלתי חוזר' }, m), true);
   assert.equal(isLawyerItem({ title: 'ייפוי כוח בלתי חוזר' }, { bank: 'לאומי' }), false);
   assert.equal(isLawyerItem({ title: 'תצהיר דירה יחידה' }, { bank: 'לאומי' }), false);
   assert.equal(isLawyerItem({ title: 'תצהיר תמיכה – מימון מעל 50%' }, d), false);
@@ -253,4 +267,15 @@ test('signedNote keeps the old note and replaces a previous choice', () => {
   assert.equal(a, 'ייחתם בסניף מול עו״ד | 21.12: לבקש צילום');
   assert.equal(signedNote(a, 'client'), 'נחתם אצל עו״ד של הלקוח | 21.12: לבקש צילום');
   assert.equal(signedNote('א'.repeat(300), 'client').length, 300);
+});
+
+test('isNearDone: 80% and up, not finished', () => {
+  const p = (percent, complete = false) => ({ percent, complete });
+  assert.deepEqual([p(79), p(80), p(99), p(100, true), p(null)].map(isNearDone), [false, true, true, false, false]);
+});
+test('remindersToday: only unsent ones of today (Israel time), by hour', () => {
+  const now = new Date('2026-12-29T10:00:00Z');
+  const r = (id, send_at, status = 'pending') => ({ id, send_at, status });
+  const list = [r('late', '2026-12-29T15:00:00Z'), r('early', '2026-12-29T09:07:04.838215+00:00', 'queued'), r('sent', '2026-12-29T08:00:00Z', 'sent'), r('tomorrow', '2026-12-29T22:30:00Z')];
+  assert.deepEqual(remindersToday(list, now).map((x) => x.id), ['early', 'late']);
 });
