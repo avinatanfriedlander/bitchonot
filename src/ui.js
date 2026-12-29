@@ -12,7 +12,7 @@ const db = await import(DEMO ? './demo-db.js' : './db.js');
 
 const S = {
   me: null, clients: [], items: [], reminders: [], templates: [], intake_clients: [], intake_docs: [], case_files: [], case_banks: [],
-  sel: null, q: '', archive: false, view: 'board', live: 'ok', addOpen: false, tab: (() => { try { return localStorage.getItem('lb-tab') === 'intake' ? 'intake' : 'docs'; } catch { return 'docs'; } })(), waiting: 0, sort: (() => { try { return localStorage.getItem('lb-sort') || 'default'; } catch { return 'default'; } })(),
+  sel: null, q: '', archive: false, near: false, view: 'board', live: 'ok', addOpen: false, tab: (() => { try { return localStorage.getItem('lb-tab') === 'intake' ? 'intake' : 'docs'; } catch { return 'docs'; } })(), waiting: 0, sort: (() => { try { return localStorage.getItem('lb-sort') || 'default'; } catch { return 'default'; } })(),
   rules: { type: DEAL_TYPES[0], bank: BANKS[0], rows: null, dirty: false },
 };
 const app = document.getElementById('app');
@@ -60,7 +60,7 @@ const metaLine = (c) => [c.deal_type, c.bank, c.lawyer ? `עו״ד ${c.lawyer}` 
 function visibleClients() {
   const list = S.clients.filter((c) => !!c.archived === S.archive && L.matchesSearch(c, S.q));
   const p = Object.fromEntries(list.map((c) => [c.id, progressOf(c.id)]));
-  return L.sortClients(list, p, S.sort);
+  return L.sortClients(S.near && !S.archive ? list.filter((c) => L.isNearDone(p[c.id])) : list, p, S.sort);
 }
 
 // ===== התחברות =====
@@ -269,9 +269,9 @@ function renderRegions() {
   const a = document.activeElement, key = a?.dataset?.key, val = a?.value, pos = a?.selectionStart;
   const st = L.statsFor(S.clients, S.items, S.reminders);
   document.getElementById('stats').innerHTML = `
-    <div class="stat"><b>${st.active}</b><span>לקוחות פעילים</span></div>
-    <div class="stat"><b>${st.nearDone}</b><span>קרובים לסיום</span></div>
-    <div class="stat"><b>${st.remindersToday}</b><span>תזכורות היום</span></div>`;
+    <button class="stat" data-act="stat-active" data-key="st-active" aria-pressed="${!S.near && !S.archive}" title="להציג את כל הלקוחות הפעילים"><b>${st.active}</b><span>לקוחות פעילים</span></button>
+    <button class="stat" data-act="stat-near" data-key="st-near" aria-pressed="${S.near && !S.archive}" title="להציג רק לקוחות מ-80% ומעלה שעוד לא הושלמו"><b>${st.nearDone}</b><span>קרובים לסיום</span></button>
+    <button class="stat" data-act="stat-rem" data-key="st-rem" aria-haspopup="dialog" title="לפתוח את רשימת התזכורות של היום"><b>${st.remindersToday}</b><span>תזכורות היום</span></button>`;
   document.getElementById('banners').innerHTML = [
     S.archive ? `<div class="banner">מציג את הארכיון<button class="btn" data-act="archive-view">חזרה ללקוחות פעילים</button></div>` : '',
     S.live === 'down' ? `<div class="banner warn">העדכון בלייב נותק. מנסה להתחבר מחדש…</div>` : '',
@@ -295,6 +295,7 @@ function renderRegions() {
 
 function emptyHtml() {
   if (S.q) return `<div class="empty"><p>לא נמצא לקוח בשם "${esc(S.q)}".</p></div>`;
+  if (S.near && !S.archive) return '<div class="empty"><p>אין כרגע לקוחות שקרובים לסיום.</p><button class="btn" data-act="stat-active">הצג את כל הלקוחות</button></div>';
   if (S.archive) return `<div class="empty"><p>הארכיון ריק. לקוח שהושלם ועבר לארכיון יופיע כאן.</p></div>`;
   return `<div class="empty"><h3>עוד אין לקוחות בלוח</h3><p>מוסיפים לקוח, בוחרים סוג עסקה ובנק, ורשימת המסמכים נוצרת לבד.</p><button class="btn primary" data-act="new-client">${I.plus}לקוח חדש</button></div>`;
 }
@@ -365,6 +366,7 @@ function detailHtml(c) {
     <a class="link wa" href="${esc(L.whatsappUrl(L.missingMessage(c.name, active)))}" target="_blank" rel="noopener">${I.send}וואטסאפ מה חסר – מפורט</a>
     <a class="link wa" href="${esc(L.whatsappUrl(L.shortMessage(c, active)))}" target="_blank" rel="noopener">${I.send}וואטסאפ לאבינתן – בקיצור</a>
     <button class="link quiet" data-act="edit-client">ערוך פרטים</button>
+    ${c.archived ? '' : '<button class="link" data-act="move-stage">העבר שלב</button>'}
     ${c.archived ? '<button class="link quiet" data-act="unarchive">החזר ללקוחות פעילים</button>'
       : `<button class="link ${p.complete ? '' : 'quiet'}" data-act="archive">העבר לארכיון</button>`}
     ${isAdmin() ? '<button class="link danger" data-act="delete-client">מחק לקוח</button>' : ''}
@@ -400,6 +402,7 @@ function itemHtml(i, canDrag = false) {
       ${ins && L.canTakeIns(i, S.me.display_name) ? `<button class="btn ins-btn" data-act="ins-take" data-id="${i.id}" aria-label="קח אליי את בקשת הליד: ${esc(i.title)}">קח אליי</button>` : ''}
       ${ins && L.canOpenIns(i, S.me.display_name) ? `<button class="btn ins-btn" data-act="ins-open" data-id="${i.id}" aria-label="הפעל את קלוד: ${esc(i.title)}">הפעל את קלוד</button>` : ''}
       ${sign && !i.ins_status ? `<button class="btn ins-btn" data-act="sign-request" data-id="${i.id}" aria-label="הכן חתימה ירוקה: ${esc(i.title)}">הכן חתימה ירוקה</button>` : ''}
+      ${sign && L.canOpenSign(i, S.me.display_name) ? `<button class="btn ins-btn" data-act="sign-open" data-id="${i.id}" aria-label="הפעל את קלוד: ${esc(i.title)}">הפעל את קלוד</button>` : ''}
       ${sign && i.ins_status === 'ready' ? `<button class="btn ins-btn" data-act="sign-sent" data-id="${i.id}" aria-label="שלחתי ללקוחות: ${esc(i.title)}">שלחתי ללקוחות</button>` : ''}
       ${L.isLawyerItem(i, client(i.client_id)) && !i.done && !i.removed ? `<button class="btn ins-btn" data-act="sign-how" data-id="${i.id}" aria-haspopup="true" aria-label="איך חותמים: ${esc(i.title)}">איך חותמים?</button>` : ''}
       ${open.map((r) => r.status === 'pending'
@@ -477,7 +480,7 @@ function clientDialog(c) {
     let dueFailed = false;
     if (due_date) { try { await db.updateClient(id, { due_date }); } catch { dueFailed = true; } }
     await reload();
-    S.sel = id; S.archive = false; S.mobileOpen = true; S.addOpen = false;
+    S.sel = id; S.archive = S.near = false; S.mobileOpen = true; S.addOpen = false;
     renderRegions();
     if (narrow()) scrollTo(0, 0);
     toast(dueFailed ? 'הלקוח נוסף, אבל תאריך הביצוע לא נשמר. אפשר להוסיף אותו בעריכת הפרטים.' : 'הלקוח נוסף, ורשימת המסמכים מוכנה');
@@ -517,6 +520,31 @@ function reminderDialog(item) {
     const r = await db.createReminder({ item_id: item.id, client_id: item.client_id, recipient: to, send_at: at.toISOString(), text });
     upsert('reminders', r); renderRegions();
     toast(now ? 'התזכורת תצא בדקות הקרובות' : 'התזכורת נשמרה');
+  });
+}
+
+// לחיצה על המספרים למעלה (רפאל 29.12.2026, PRD R75)
+function showNear(on) {
+  S.near = on; S.archive = false;
+  if (!visibleClients().some((c) => c.id === S.sel)) { S.sel = null; S.addOpen = false; }
+  renderRegions();
+}
+function todayDialog() {
+  const list = L.remindersToday(S.reminders);
+  const d = dialog(`<h2>תזכורות היום</h2>
+    ${list.length ? `<ul class="list today">${list.map((r) => {
+    const c = client(r.client_id);
+    return `<li class="item"><div class="ibody"><div class="ititle">${esc(r.text)}</div><div class="isub">${esc(L.reminderLabel(r))}${r.status === 'queued' ? ' · בתור לשליחה' : ''}</div></div>${c ? `<button class="btn" type="button" data-go="${c.id}" aria-label="פתח את ${esc(c.name)}">פתח לקוח</button>` : ''}</li>`;
+  }).join('')}</ul>` : '<p class="hint">אין תזכורות שמחכות לשליחה היום.</p>'}
+    <div class="row"><button class="btn" data-close>סגור</button></div>`, async () => {});
+  d.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-go]'); if (!b) return;
+    d.close();
+    if (narrow()) S.listY = scrollY;
+    Object.assign(S, { sel: b.dataset.go, archive: !!client(b.dataset.go)?.archived, near: false, q: '', mobileOpen: true, addOpen: false });
+    document.getElementById('q').value = '';
+    renderRegions();
+    if (narrow()) scrollTo(0, 0); else document.querySelector('.card.sel')?.scrollIntoView({ block: 'center' });
   });
 }
 
@@ -584,7 +612,7 @@ async function insRequest(id, status = 'requested', okMsg = '') {
   try {
     upsert('items', await db.setInsurance(id, status));
     renderRegions(); Control.render();
-    if (okMsg) toast(okMsg); else openClaude('ביטוחים');
+    if (okMsg) toast(okMsg); else openClaude(L.isSignItem(it) ? 'חתימות' : 'ביטוחים');
   } catch (e) { Object.assign(it, before); renderRegions(); toast(failMsg(e), true); }
 }
 
@@ -720,7 +748,7 @@ function itemMenu(btn, item) {
 function mainMenu(btn) {
   popMenu(btn, [
     { html: `<div class="who">${esc(S.me.display_name || '')}<br><span class="ltr">${esc(S.me.email)}</span></div>` },
-    { label: S.archive ? 'לקוחות פעילים' : 'ארכיון', icon: I.archive, run: () => { S.archive = !S.archive; S.sel = null; S.view = 'board'; S.tab = 'docs'; renderShell(); } },
+    { label: S.archive ? 'לקוחות פעילים' : 'ארכיון', icon: I.archive, run: () => { S.archive = !S.archive; S.near = false; S.sel = null; S.view = 'board'; S.tab = 'docs'; renderShell(); } },
     { label: 'ייצוא לאקסל', icon: I.download, run: exportCsv },
     { label: 'טבלת כללים', icon: I.gear, run: () => { S.view = 'rules'; S.rules.rows = null; S.tab = 'docs'; renderShell(); } },
     { label: 'יציאה', icon: I.out, run: async () => { await db.signOut(); location.reload(); } },
@@ -758,12 +786,17 @@ app.addEventListener('click', (e) => {
     case 'ins-request': return insRequest(id);
     case 'ins-take': return insTake(id);
     case 'ins-open': return openClaude('ביטוחים');
-    case 'sign-request': return insRequest(id, 'requested', 'נרשם. עכשיו כתוב לקלוד במחשב שלך: חתימות');
+    case 'sign-request': return insRequest(id);
+    case 'sign-open': return openClaude('חתימות');
     case 'sign-sent': return insRequest(id, 'sent', 'סומן שנשלח ללקוחות לחתימה');
     case 'sign-how': return signHowMenu(b, S.items.find((i) => i.id === id));
     case 'item-menu': return itemMenu(b, S.items.find((i) => i.id === id));
     case 'restore': return act(async () => upsert('items', await db.setItemRemoved(id, false)), 'הפריט חזר לרשימה');
     case 'cancel-rem': return confirmDialog('ביטול תזכורת', 'לבטל את התזכורת הזו? היא לא תישלח.', 'בטל תזכורת', async () => { upsert('reminders', await db.cancelReminder(id)); renderRegions(); toast('התזכורת בוטלה'); });
+    case 'stat-active': return showNear(false);
+    case 'stat-near': return showNear(!S.near || S.archive);
+    case 'stat-rem': return todayDialog();
+    case 'move-stage': return Case.moveFromBoard(c);
     case 'edit-client': return clientDialog(c);
     case 'edit-due': return dueDialog(c);
     case 'archive': return act(async () => { upsert('clients', await db.updateClient(c.id, { archived: true })); S.sel = null; S.mobileOpen = false; }, 'הלקוח עבר לארכיון');
@@ -903,7 +936,7 @@ async function boot() {
     if (!me?.role) return renderNoAccess(me?.email || s.user.email);
     S.me = me;
     await reload();
-    const openBoard = (id) => { Control.closeDialog(); S.sel = id; S.archive = !!client(id)?.archived; S.view = 'board'; S.mobileOpen = true; S.addOpen = false; setTab('docs'); };
+    const openBoard = (id) => { Control.closeDialog(); S.sel = id; S.archive = !!client(id)?.archived; S.near = false; S.view = 'board'; S.mobileOpen = true; S.addOpen = false; setTab('docs'); };
     Case.mount({ S, db, esc, dialog, chipGroup, toast, failMsg, upsert, reload, openBoard, boardProgress: progressOf, setStage: Control.setStage, stages: Control.stages, sheetClients: Control.sheetClients, changed: Control.render,
       openIntake: (id) => { Control.closeDialog(); Intake.select(id); setTab('intake'); } });
     Control.mountControl(null, {
@@ -912,7 +945,7 @@ async function boot() {
       goto: (t) => setTab(t),
       // ביטוחים שמחכים למי שמוצג ב"משימות" (R18), ומעבר ללקוח בלחיצה
       insWaiting: (name) => L.insWaiting(S.items, S.clients, name),
-      openClient: (id) => { S.sel = id; S.archive = false; S.view = 'board'; S.mobileOpen = true; S.addOpen = false; setTab('docs'); },
+      openClient: (id) => { S.sel = id; S.archive = S.near = false; S.view = 'board'; S.mobileOpen = true; S.addOpen = false; setTab('docs'); },
     });
     if (!intakeReady) { intakeReady = true; Intake.mount({ S, db, esc, I, demo: DEMO, narrow, isAdmin, dialog, confirmDialog, chipGroup, popMenu, ringHtml, toast, failMsg, upsert, reload, DEAL_TYPES, BANKS,
       openBoard, moveStage: Case.moveFromIntake }); }

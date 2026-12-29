@@ -79,6 +79,11 @@ export function signTag(item, meName = '') {
   return null;
 }
 
+// "הפעל את קלוד" בחתימה ירוקה (רפאל 29.12.2026, PRD R74): ביקשתי טיוטה והיא עוד לא הוכנה.
+export function canOpenSign(item, meName = '') {
+  return isSignItem(item) && !item.done && !item.removed && item.ins_status === 'requested' && !!meName && firstName(item.ins_by) === firstName(meName);
+}
+
 // שורות שמחכות לאדם מסוים ("מחכה לך"): קודם אדום (צריך ת״ז / טיוטה מוכנה לשליחה), אחר כך "ביקשת" – מהישן לחדש.
 export function insWaiting(items, clients, personName) {
   const who = firstName(personName);
@@ -218,13 +223,18 @@ export function reminderLabel(r, now = new Date()) {
   return `תזכורת ל${who} · ${whenLabel(r.send_at, now)}`;
 }
 
+// "קרובים לסיום": 80% ומעלה, ועוד לא הושלם. "תזכורות היום": מה שעוד לא נשלח, לפי השעה (PRD R75).
+export const isNearDone = (p) => !p.complete && p.percent !== null && p.percent >= 80;
+export const remindersToday = (reminders, now = new Date()) => reminders
+  .filter((r) => (r.status === 'pending' || r.status === 'queued') && isTodayIL(r.send_at, now))
+  .sort((a, b) => new Date(a.send_at) - new Date(b.send_at));
+
 export function statsFor(clients, items, reminders, now = new Date()) {
   const active = clients.filter((c) => !c.archived);
   const byClient = {};
   for (const i of items) (byClient[i.client_id] ||= []).push(i);
-  const nearDone = active.filter((c) => { const p = progress(byClient[c.id]); return !p.complete && p.percent !== null && p.percent >= 80; }).length;
-  const remindersToday = reminders.filter((r) => (r.status === 'pending' || r.status === 'queued') && isTodayIL(r.send_at, now)).length;
-  return { active: active.length, nearDone, remindersToday };
+  const nearDone = active.filter((c) => isNearDone(progress(byClient[c.id]))).length;
+  return { active: active.length, nearDone, remindersToday: remindersToday(reminders, now).length };
 }
 
 export function firstName(name) { return String(name || '').trim().split(/\s+/)[0] || ''; }

@@ -227,21 +227,22 @@ function moveDialog(c, intake, done, to) {
   });
 }
 export const move = (c, done) => moveDialog(c, linked(c).intake, done);
-// מתוך "איסוף מסמכים": מוצאים את התיק בגיליון לפי החיבור או לפי שם זהה, ואם אין – בוחרים פעם אחת
-export function moveFromIntake(intake, onFinish) {
-  const list = o.sheetClients();
+// מתוך "איסוף מסמכים" או "בטחונות": מוצאים את התיק בגיליון לפי החיבור או לפי שם זהה, ואם אין – בוחרים פעם אחת
+export const moveFromIntake = (intake, onFinish) => moveFrom('intake', intake, (c) => moveDialog(c, intake, (finish) => { if (finish) onFinish(); }));
+export const moveFromBoard = (board) => moveFrom('board', board, (c) => move(c)); // PRD R76
+function moveFrom(kind, from, run) {
+  const col = `${kind}_client_id`, list = o.sheetClients();
   if (!list.length) { o.toast('הגיליון עוד נטען. נסה שוב בעוד רגע.', true); return; }
-  const done = (finish) => { if (finish) onFinish(); };
-  const f = o.S.case_files.find((x) => x.intake_client_id === intake.id);
-  const c = list.find((x) => x.name === f?.sheet_name) || list.find((x) => linked(x).intake?.id === intake.id);
-  if (c) { moveDialog(c, intake, done); return; }
-  o.dialog(`<h2>איזה תיק זה בגיליון?</h2><p class="hint">השם "${esc(intake.name)}" לא נמצא בגיליון באותו כתיב. בוחרים פעם אחת, והחיבור נשמר.</p>
-    <label class="field"><span>התיק בגיליון</span><select name="row" class="k-select"><option value="">בחר מהרשימה</option>${[...list].sort((a, b) => a.name.localeCompare(b.name, 'he')).map((x) => `<option value="${x.row}">${esc(x.name)}</option>`).join('')}</select></label>
+  const f = o.S.case_files.find((x) => x[col] === from.id);
+  const c = list.find((x) => x.name === f?.sheet_name) || list.find((x) => linked(x)[kind]?.id === from.id);
+  if (c) { run(c); return; }
+  o.dialog(`<h2>איזה תיק זה בגיליון?</h2><p class="hint">השם "${esc(from.name)}" לא נמצא בגיליון באותו כתיב. בוחרים פעם אחת, והחיבור נשמר.</p>
+    <label class="field"><span>התיק בגיליון</span><select name="row" class="k-select"><option value="">בחר מהרשימה</option>${[...list].sort((a, b) => C.similar(b.name, from.name) - C.similar(a.name, from.name) || a.name.localeCompare(b.name, 'he')).map((x) => `<option value="${x.row}">${esc(x.name)}</option>`).join('')}</select></label>
     <p class="err" role="alert"></p><div class="row"><button class="btn primary" type="submit">המשך</button><button class="btn" data-close>ביטול</button></div>`,
   async (fm) => {
     const x = list.find((y) => String(y.row) === fm.row.value); if (!x) return 'צריך לבחור תיק.';
-    await saveFile(x, { intake_client_id: intake.id });
-    moveDialog(x, intake, done);
+    await saveFile(x, { [col]: from.id });
+    run(x);
   });
 }
 
