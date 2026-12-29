@@ -3,6 +3,8 @@
 import { buildTemplateSeed } from './templates.js';
 import { reorder } from './logic.js';
 import { buildDocs } from './intake-logic.js';
+import { reminderPlan } from './after-logic.js';
+import { controlCall as demoCall } from './control-demo.js';
 
 const uid = () => crypto.randomUUID();
 const me = { email: 'demo@local', display_name: 'אבינתן פרידלנדר', role: 'admin' };
@@ -70,7 +72,7 @@ export async function signOut() { location.search = ''; }
 export function onAuthChange() { return { data: { subscription: { unsubscribe() {} } } }; }
 export async function currentMember() { return me; }
 export async function loadAll() {
-  return { clients: clients.map((c) => ({ ...c })), items: items.map((i) => ({ ...i })), reminders: reminders.map((r) => ({ ...r })), templates: templates.map((t) => ({ ...t })), intake_clients: intake.map((c) => ({ ...c })), intake_docs: intakeDocs.map((d) => ({ ...d })), case_files: caseFiles.map((c) => ({ ...c })), case_banks: caseBanks.map((c) => ({ ...c })) };
+  return { clients: clients.map((c) => ({ ...c })), items: items.map((i) => ({ ...i })), reminders: reminders.map((r) => ({ ...r })), templates: templates.map((t) => ({ ...t })), intake_clients: intake.map((c) => ({ ...c })), intake_docs: intakeDocs.map((d) => ({ ...d })), case_files: caseFiles.map((c) => ({ ...c })), case_banks: caseBanks.map((c) => ({ ...c })), after_clients: after.map((c) => ({ ...c })), after_tasks: afterTasks.map((t) => ({ ...t })) };
 }
 export function subscribe(onChange, onStatus) { listener = onChange; onStatus && onStatus('SUBSCRIBED'); return () => { listener = () => {}; }; }
 
@@ -161,4 +163,38 @@ export async function renameCase(id, sheet_name) { return patch(caseFiles, 'case
 export async function addCaseBank(row) { const b = { id: uid(), status: 'selected', note: null, requested_by: null, status_at: new Date().toISOString(), ...row }; caseBanks.push(b); return { ...b }; }
 export async function updateCaseBank(id, p) { return patch(caseBanks, 'case_banks', id, { ...p, status_at: new Date().toISOString(), ...(p.status === 'requested' ? { requested_by: me.display_name } : p.status === 'selected' ? { requested_by: null, note: null } : {}) }); }
 export async function deleteCaseBank(id) { caseBanks.splice(caseBanks.findIndex((b) => b.id === id), 1); }
-export { controlCall } from './control-demo.js';
+// ===== אחרי ביצוע לדוגמה (שמות בדויים) =====
+const after = [], afterTasks = [];
+// חיקוי של השרת: תזכורות וחותמת "מי סימן"
+function afterRemind(t) {
+  reminders.filter((r) => r.after_task_id === t.id && r.status === 'pending').forEach((r) => { r.status = 'cancelled'; });
+  const p = reminderPlan(t, dayOff(0));
+  if (p) for (const w of p.to) reminders.push({ id: uid(), item_id: null, client_id: null, after_task_id: t.id, recipient: w === 'אבינתן' ? 'avinatan' : 'rafael', kind: 'after', send_at: `${p.on}T07:00:00Z`, text: `תזכורת: ${after.find((c) => c.id === t.after_id).name} – ${t.title}`, status: 'pending' });
+}
+function putTask(after_id, t) { const row = { id: uid(), after_id, owner: null, due_on: null, amount: null, remind_weeks: 3, stage: null, note: null, position: 1, done: false, done_by: null, done_at: null, released_on: null, smart: null, smart_req: null, smart_note: null, ...t }; afterTasks.push(row); afterRemind(row); return { ...row }; }
+export async function moveToAfter(c) {
+  const id = uid(); after.push({ id, board_client_id: c.board_id, name: c.name, bank: c.bank, executed_on: c.executed_on, notes: null, closed: false, created_at: new Date().toISOString() });
+  c.tasks.forEach((t, i) => putTask(id, { ...t, position: i + 1 }));
+  if (c.board_id) Object.assign(clients.find((x) => x.id === c.board_id), { archived: true });
+  return id;
+}
+export async function undoAfter(id) { const i = after.findIndex((c) => c.id === id); clients.find((x) => x.id === after[i].board_client_id).archived = false; after.splice(i, 1); for (let n = afterTasks.length; n--;) if (afterTasks[n].after_id === id) afterTasks.splice(n, 1); }
+export async function updateAfter(id, p) { return patch(after, 'after_clients', id, p); }
+export async function addAfterTask({ after_id, ...t }) { return putTask(after_id, t); }
+export async function updateAfterTask(id, p) { const t = afterTasks.find((x) => x.id === id); Object.assign(t, p, 'done' in p ? { done_by: p.done ? me.display_name : null, done_at: p.done ? new Date().toISOString() : null } : {}); afterRemind(t); return patch(afterTasks, 'after_tasks', id, {}); }
+export async function deleteAfterTask(id) { afterTasks.splice(afterTasks.findIndex((t) => t.id === id), 1); emit('after_tasks', 'DELETE', { id }); }
+const R = (amount, days, stage = 'start') => ({ kind: 'release', title: 'שחרור נוסף', owner: 'רפאל', amount, due_on: days === null ? null : dayOff(days), stage });
+const seedAfter = (name, bank, days, tasks) => moveToAfter({ board_id: null, name, bank, executed_on: dayOff(-days), tasks });
+seedAfter('משפחת אלמוג', 'מזרחי טפחות', 12, [R(240000, 16, 'docs'), { kind: 'fee', title: 'תשלום שכר טרחה', owner: 'אבינתן', amount: 3500 }]);
+seedAfter('משפחת ארז', 'לאומי', 3, [R(163000, 130), { kind: 'notes', title: 'הזמנת שטרות', owner: 'רפאל', stage: 'order' }]);
+seedAfter('משפחת דקל', 'דיסקונט', 30, [R(410000, null)]);
+seedAfter('משפחת ברוש', 'הפועלים', 20, [{ kind: 'clean', title: 'נסח נקי ממשכנתא', owner: 'עו״ד', due_on: dayOff(9) }]);
+seedAfter('משפחת תומר', 'לאומי', 45, [{ kind: 'notes', title: 'הזמנת שטרות', owner: 'רפאל', stage: 'ordered' }, { kind: 'registration', title: 'רישום משכנתא', owner: 'עו״ד' }]);
+
+// בהדגמה, בקשת העדכון לסמארט "מתבצעת" בקריאה הבאה
+const smartAsked = [];
+export async function controlCall(fn, args = []) {
+  const d = await demoCall(fn, args);
+  if (fn === 'addTask' && /^עדכון תשלום בסמארט/.test(args[0])) { const id = `s${smartAsked.length + 1}`; smartAsked.push({ id, status: 'בוצע', note: '' }); return id; }
+  return fn === 'getData' ? { ...d, requests: [...d.requests, ...smartAsked] } : d;
+}

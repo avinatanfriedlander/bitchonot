@@ -4,6 +4,7 @@ import { DEAL_TYPES, BANKS } from './templates.js';
 import * as Control from './control.js';
 import * as Intake from './intake.js';
 import * as Case from './case.js';
+import * as After from './after.js';
 
 const DEMO = ['localhost', '127.0.0.1'].includes(location.hostname) && new URLSearchParams(location.search).has('demo');
 // קישור "שכחתי סיסמה" חוזר עם type=recovery בכתובת. קוראים את זה לפני שספריית הכניסה מנקה את הכתובת.
@@ -11,7 +12,7 @@ let RECOVERY = /type=recovery/.test(location.hash);
 const db = await import(DEMO ? './demo-db.js' : './db.js');
 
 const S = {
-  me: null, clients: [], items: [], reminders: [], templates: [], intake_clients: [], intake_docs: [], case_files: [], case_banks: [],
+  me: null, clients: [], items: [], reminders: [], templates: [], intake_clients: [], intake_docs: [], case_files: [], case_banks: [], after_clients: [], after_tasks: [],
   sel: null, q: '', archive: false, near: false, view: 'board', live: 'ok', addOpen: false, tab: (() => { try { return localStorage.getItem('lb-tab') === 'intake' ? 'intake' : 'docs'; } catch { return 'docs'; } })(), waiting: 0, sort: (() => { try { return localStorage.getItem('lb-sort') || 'default'; } catch { return 'default'; } })(),
   rules: { type: DEAL_TYPES[0], bank: BANKS[0], rows: null, dirty: false },
 };
@@ -182,7 +183,7 @@ function renderShell() {
 }
 
 // הסדר ההתחלתי, מימין לשמאל. גרירה משנה אותו ונשמרת במכשיר הזה (PRD R56).
-const TABS = [['system', 'מצב המערכת'], ['intake', 'איסוף מסמכים'], ['docs', 'בטחונות'], ['waiting', 'משימות'], ['clients', 'הלקוחות']];
+const TABS = [['system', 'מצב המערכת'], ['intake', 'איסוף מסמכים'], ['docs', 'בטחונות'], ['after', 'אחרי ביצוע'], ['waiting', 'משימות'], ['clients', 'הלקוחות']];
 function tabOrder() {
   let ids = []; try { ids = JSON.parse(localStorage.getItem('lb-tabs')) || []; } catch {}
   const at = (t) => { const i = ids.indexOf(t[0]); return i < 0 ? 99 : i; };
@@ -239,10 +240,11 @@ function setWaiting(n) {
 function refresh() {
   const view = document.getElementById('view');
   if (!view) return;
-  const ctl = S.tab !== 'docs' && S.tab !== 'intake';
+  const ctl = !['docs', 'intake', 'after'].includes(S.tab);
   document.body.classList.toggle('tab-ctl', ctl);
   document.body.classList.remove('detail-open');
   if (S.tab === 'intake') { Control.show(null); return Intake.show(view); }
+  if (S.tab === 'after') { Control.show(null); return After.show(view); }
   if (ctl) {
     view.innerHTML = '<section class="ctl" id="ctl" aria-label="לוח הבקרה"></section>';
     return Control.show(document.getElementById('ctl'), S.tab);
@@ -264,6 +266,7 @@ function refresh() {
 
 function renderRegions() {
   if (S.tab === 'intake') return Intake.render();
+  if (S.tab === 'after') return After.render();
   if (S.drag) return; // באמצע גרירה לא מציירים מחדש. בסוף הגרירה הכול מצויר עם הנתונים העדכניים
   if (S.view !== 'board' || S.tab !== 'docs' || !document.getElementById('stats')) return;
   const a = document.activeElement, key = a?.dataset?.key, val = a?.value, pos = a?.selectionStart;
@@ -366,7 +369,7 @@ function detailHtml(c) {
     <a class="link wa" href="${esc(L.whatsappUrl(L.missingMessage(c.name, active)))}" target="_blank" rel="noopener">${I.send}וואטסאפ מה חסר – מפורט</a>
     <a class="link wa" href="${esc(L.whatsappUrl(L.shortMessage(c, active)))}" target="_blank" rel="noopener">${I.send}וואטסאפ לאבינתן – בקיצור</a>
     <button class="link quiet" data-act="edit-client">ערוך פרטים</button>
-    ${c.archived ? '' : '<button class="link" data-act="move-stage">העבר שלב</button>'}
+    ${c.archived ? '' : '<button class="link" data-act="executed">בוצע</button><button class="link" data-act="move-stage">העבר שלב</button>'}
     ${c.archived ? '<button class="link quiet" data-act="unarchive">החזר ללקוחות פעילים</button>'
       : `<button class="link ${p.complete ? '' : 'quiet'}" data-act="archive">העבר לארכיון</button>`}
     ${isAdmin() ? '<button class="link danger" data-act="delete-client">מחק לקוח</button>' : ''}
@@ -775,7 +778,8 @@ app.addEventListener('click', (e) => {
   const id = b.dataset.id;
   const c = client(S.sel);
   switch (b.dataset.act) {
-    case 'new-client': return S.tab === 'intake' ? Intake.newClient() : clientDialog();
+    case 'new-client': return S.tab === 'intake' ? Intake.newClient() : S.tab === 'after' ? After.moveDialog(null) : clientDialog();
+    case 'executed': return executed(c);
     case 'menu': return mainMenu(b);
     case 'tab': if (tabDragged) return; return setTab(id);
     case 'select': if (narrow()) S.listY = scrollY; S.sel = id; S.addOpen = false; S.mobileOpen = true; renderRegions(); if (narrow()) scrollTo(0, 0); return;
@@ -816,6 +820,12 @@ app.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.id === 'new-task') { e.preventDefault(); addTask(); }
   if (e.key === 'Escape' && e.target.id === 'new-task') { S.addOpen = false; renderRegions(); }
 });
+
+// "בוצע": שואלים מה נשאר, והלקוח עובר מהלוח ל"אחרי ביצוע" (PRD R77)
+function executed(c) {
+  Control.closeDialog();
+  After.moveDialog(c, L.openFirst(itemsOf(c.id)).filter((i) => !i.removed && !i.done), Case.executedStage(c));
+}
 
 async function addTask() {
   const input = document.getElementById('new-task');
@@ -908,11 +918,12 @@ let rerenderTimer;
 function applyChange(table, type, row) {
   if (type === 'DELETE') {
     S[table] = S[table].filter((r) => r.id !== row.id);
+    if (table === 'after_clients') S.after_tasks = S.after_tasks.filter((x) => x.after_id !== row.id);
     if (table === 'intake_clients') S.intake_docs = S.intake_docs.filter((x) => x.client_id !== row.id);
     if (table === 'clients') { S.items = S.items.filter((x) => x.client_id !== row.id); S.reminders = S.reminders.filter((x) => x.client_id !== row.id); }
   } else upsert(table, row);
   clearTimeout(rerenderTimer);
-  rerenderTimer = setTimeout(() => { if (S.view === 'board' || S.tab === 'intake') renderRegions(); if (table === 'items') Control.render(); else Control.refreshCard(); }, 60);
+  rerenderTimer = setTimeout(() => { if (S.view === 'board' || S.tab === 'intake' || S.tab === 'after') renderRegions(); if (table === 'items') Control.render(); else Control.refreshCard(); }, 60);
 }
 function onLive(status) {
   const was = S.live;
@@ -937,7 +948,7 @@ async function boot() {
     S.me = me;
     await reload();
     const openBoard = (id) => { Control.closeDialog(); S.sel = id; S.archive = !!client(id)?.archived; S.near = false; S.view = 'board'; S.mobileOpen = true; S.addOpen = false; setTab('docs'); };
-    Case.mount({ S, db, esc, dialog, chipGroup, toast, failMsg, upsert, reload, openBoard, boardProgress: progressOf, setStage: Control.setStage, stages: Control.stages, sheetClients: Control.sheetClients, changed: Control.render,
+    Case.mount({ S, db, esc, dialog, chipGroup, toast, failMsg, upsert, reload, openBoard, boardProgress: progressOf, setStage: Control.setStage, stages: Control.stages, sheetClients: Control.sheetClients, changed: Control.render, executed,
       openIntake: (id) => { Control.closeDialog(); Intake.select(id); setTab('intake'); } });
     Control.mountControl(null, {
       card: Case,
@@ -948,7 +959,8 @@ async function boot() {
       openClient: (id) => { S.sel = id; S.archive = S.near = false; S.view = 'board'; S.mobileOpen = true; S.addOpen = false; setTab('docs'); },
     });
     if (!intakeReady) { intakeReady = true; Intake.mount({ S, db, esc, I, demo: DEMO, narrow, isAdmin, dialog, confirmDialog, chipGroup, popMenu, ringHtml, toast, failMsg, upsert, reload, DEAL_TYPES, BANKS,
-      openBoard, moveStage: Case.moveFromIntake }); }
+      openBoard, moveStage: Case.moveFromIntake });
+      After.mount({ S, db, esc, I, demo: DEMO, narrow, dialog, confirmDialog, popMenu, toast, failMsg, upsert, reload, BANKS, openBoard, goto: () => setTab('after') }); }
     renderShell();
     db.subscribe(applyChange, onLive);
     Control.load();

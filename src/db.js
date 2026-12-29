@@ -30,16 +30,16 @@ export async function currentMember() {
 export async function loadAll() {
   // בעמודים: השרת מחזיר עד 1000 שורות בכל בקשה, ובלי זה פריטים היו נעלמים בשקט
   const all = (table, col) => fetchAllPages(async (a, b) => must(await sb.from(table).select('*').order(col).order('id').range(a, b)));
-  const [clients, items, reminders, templates, intake_clients, intake_docs, case_files, case_banks] = await Promise.all([
+  const [clients, items, reminders, templates, intake_clients, intake_docs, case_files, case_banks, after_clients, after_tasks] = await Promise.all([
     all('clients', 'created_at'), all('items', 'position'), all('reminders', 'send_at'), all('doc_templates', 'position'),
-    all('intake_clients', 'created_at'), all('intake_docs', 'position'), all('case_files', 'created_at'), all('case_banks', 'created_at'),
+    all('intake_clients', 'created_at'), all('intake_docs', 'position'), all('case_files', 'created_at'), all('case_banks', 'created_at'), all('after_clients', 'created_at'), all('after_tasks', 'position'),
   ]);
-  return { clients, items, reminders, templates, intake_clients, intake_docs, case_files, case_banks };
+  return { clients, items, reminders, templates, intake_clients, intake_docs, case_files, case_banks, after_clients, after_tasks };
 }
 
 export function subscribe(onChange, onStatus) {
   const ch = sb.channel('board');
-  for (const table of ['clients', 'items', 'reminders', 'intake_clients', 'intake_docs', 'case_files', 'case_banks']) {
+  for (const table of ['clients', 'items', 'reminders', 'intake_clients', 'intake_docs', 'case_files', 'case_banks', 'after_clients', 'after_tasks']) {
     ch.on('postgres_changes', { event: '*', schema: 'public', table }, (p) => onChange(table, p.eventType, p.eventType === 'DELETE' ? p.old : p.new));
   }
   ch.subscribe((status) => onStatus && onStatus(status));
@@ -94,6 +94,14 @@ export const renameCase = (id, sheet_name) => one(sb.from('case_files').update({
 export const addCaseBank = (row) => one(sb.from('case_banks').insert(row));
 export const updateCaseBank = (id, patch) => one(sb.from('case_banks').update(patch).eq('id', id));
 export const deleteCaseBank = async (id) => { if (!must(await sb.from('case_banks').delete().eq('id', id).select('id')).length) throw new Error('not-allowed'); };
+
+// אחרי ביצוע (PRD R77–R78)
+export const moveToAfter = async (c) => must(await sb.rpc('move_to_after', { p_board: c.board_id, p_name: c.name, p_bank: c.bank || '', p_executed: c.executed_on, p_tasks: c.tasks }));
+export const undoAfter = async (id) => { must(await sb.rpc('undo_after', { p_id: id })); };
+export const updateAfter = (id, patch) => one(sb.from('after_clients').update(patch).eq('id', id));
+export const addAfterTask = (row) => one(sb.from('after_tasks').insert(row));
+export const updateAfterTask = (id, patch) => one(sb.from('after_tasks').update(patch).eq('id', id));
+export const deleteAfterTask = async (id) => { must(await sb.from('after_tasks').delete().eq('id', id)); };
 
 // לוח הבקרה: בקשה לשער בגוגל עם כרטיס הכניסה. כרטיס שפג – מרעננים ומנסים שוב פעם אחת.
 export async function controlCall(fn, args = []) {

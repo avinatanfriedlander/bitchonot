@@ -224,12 +224,20 @@ function moveDialog(c, intake, done, to) {
     }
     if (to.id === 8 && !linked(c).board) msg += '. עוד צריך לפתוח אותו בלשונית "בטחונות"';
     refresh(c); o.changed(); done?.(finish); o.toast(msg);
+    // לקוח שעדיין בבטחונות ובוצע: שואלים "מה נשאר?" ומעבירים אותו ל"אחרי ביצוע" (PRD R77)
+    const { board } = linked(c);
+    if ([10, 11].includes(to.id) && board && !board.archived) setTimeout(() => o.executed(board), 0);
   });
 }
 export const move = (c, done) => moveDialog(c, linked(c).intake, done);
 // מתוך "איסוף מסמכים" או "בטחונות": מוצאים את התיק בגיליון לפי החיבור או לפי שם זהה, ואם אין – בוחרים פעם אחת
 export const moveFromIntake = (intake, onFinish) => moveFrom('intake', intake, (c) => moveDialog(c, intake, (finish) => { if (finish) onFinish(); }));
 export const moveFromBoard = (board) => moveFrom('board', board, (c) => move(c)); // PRD R76
+// לכפתור "בוצע": איך לעדכן את השלב בגיליון, או null כשהתיק לא נמצא או שכבר סומן
+export function executedStage(board) {
+  const c = o.sheetClients().find((x) => linked(x).board?.id === board.id), label = c && K.stageFor(K.stationById(10), o.stages());
+  return label && ![10, 11].includes(K.stationOf(c.stage).id) ? { label, save: () => o.setStage(c, label) } : null;
+}
 function moveFrom(kind, from, run) {
   const col = `${kind}_client_id`, list = o.sheetClients();
   if (!list.length) { o.toast('הגיליון עוד נטען. נסה שוב בעוד רגע.', true); return; }
