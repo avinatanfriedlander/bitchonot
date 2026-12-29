@@ -109,7 +109,7 @@ const foot = (label) => `<p class="err" role="alert"></p><div class="row"><butto
 export function moveDialog(board, openItems = [], sheet = null) {
   const block = (k) => { const x = A.KINDS[k]; return `<div class="a-kind"><label class="k-check"><input type="checkbox" name="on" value="${k}"><b>${k === 'other' ? 'משהו אחר' : x.title}</b></label>
     <div class="a-fields" hidden>${k === 'other' ? '<label class="field a-wide"><span>מה צריך לעשות</span><input name="title-other" maxlength="200"></label>' : ''}
-      ${k === 'release' || k === 'fee' ? moneyField(`amount-${k}`, 'סכום') : ''}${dateField(`due-${k}`, k === 'release' ? 'מתי השחרור' : 'עד מתי (לא חובה)')}${ownerSelect(`owner-${k}`, x.owner)}</div></div>`; };
+      ${A.MONEY.includes(k) ? moneyField(`amount-${k}`, 'סכום') : ''}${dateField(`due-${k}`, k === 'release' ? 'מתי השחרור' : k === 'equity' ? 'עד מתי' : 'עד מתי (לא חובה)')}${ownerSelect(`owner-${k}`, x.owner)}</div></div>`; };
   const d = o.dialog(`<h2>${board ? 'מה נשאר?' : 'הוספה לאחרי ביצוע'}</h2>
     <div data-step="1" class="a-step">
       ${board ? `<p class="hint">${esc(board.name)} · ${esc(board.bank)}. מסמנים את כל מה שעוד פתוח. אפשר גם לא לסמן כלום.</p>` : `<label class="field"><span>שם הלקוח</span><input name="name" maxlength="120"></label><label class="field"><span>בנק</span><select name="bank"><option value="">לא נבחר</option>${o.BANKS.map((b) => `<option>${esc(b)}</option>`).join('')}</select></label>`}
@@ -167,18 +167,18 @@ function taskDialog(c, t) {
   const d = o.dialog(`<h2>${t ? 'עריכת משימה' : 'הוסף משימה'}</h2><p class="hint">${esc(t ? t.title : c.name)}</p>
     ${t ? '' : `<label class="field"><span>סוג</span><select name="kind">${Object.entries(A.KINDS).map(([v, x]) => `<option value="${v}">${x.title}</option>`).join('')}</select></label>`}
     <label class="field" data-for="other"><span>מה צריך לעשות</span><input name="title" maxlength="200" value="${esc(t?.title)}"></label>
-    <div data-for="release fee">${moneyField('amount', 'סכום', t?.amount ?? '')}</div>
+    <div data-for="${A.MONEY.join(' ')}">${moneyField('amount', 'סכום', t?.amount ?? '')}</div>
     ${dateField('due', 'תאריך', t?.due_on || '')}
-    <label class="field" data-for="release"><span>כמה שבועות לפני להזכיר</span><input type="number" name="weeks" min="1" max="12" value="${t?.remind_weeks ?? 3}"></label>
+    <label class="field" data-for="${A.ADVANCE.join(' ')}"><span>כמה שבועות לפני להזכיר</span><input type="number" name="weeks" min="1" max="12" value="${t?.remind_weeks ?? 3}"></label>
     ${ownerSelect('owner', t?.owner || A.KINDS[k].owner)}
     <label class="field"><span>הערה (לא חובה)</span><textarea name="note" maxlength="300">${esc(t?.note)}</textarea></label>${foot('שמירה')}`,
   async (f) => {
     const kind = t?.kind || f.kind.value, title = kind === 'other' ? f.elements.title.value.trim() : t?.title || A.KINDS[kind].title;
-    const weeks = +f.weeks.value, withMoney = kind === 'release' || kind === 'fee';
+    const weeks = +f.weeks.value, withMoney = A.MONEY.includes(kind), ahead = A.ADVANCE.includes(kind);
     if (!title) return 'צריך לכתוב מה המשימה.';
     if (withMoney && badMoney(f.amount.value)) return 'הסכום לא תקין. כותבים רק מספר.';
-    if (kind === 'release' && !(Number.isInteger(weeks) && weeks >= 1 && weeks <= 12)) return 'מספר השבועות צריך להיות בין 1 ל-12.';
-    const patch = { title, owner: f.owner.value, due_on: f.due.value || null, amount: withMoney ? A.parseMoney(f.amount.value) : null, remind_weeks: kind === 'release' ? weeks : 3, note: f.note.value.trim() || null };
+    if (ahead && !(Number.isInteger(weeks) && weeks >= 1 && weeks <= 12)) return 'מספר השבועות צריך להיות בין 1 ל-12.';
+    const patch = { title, owner: f.owner.value, due_on: f.due.value || null, amount: withMoney ? A.parseMoney(f.amount.value) : null, remind_weeks: ahead ? weeks : 3, note: f.note.value.trim() || null };
     if (t) o.upsert('after_tasks', await o.db.updateAfterTask(t.id, patch));
     else await addTask(c, { ...patch, kind });
     await saved('נשמר');

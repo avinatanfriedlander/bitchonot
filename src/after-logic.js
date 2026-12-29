@@ -7,10 +7,14 @@ export const KINDS = {
   clean: { title: 'נסח נקי ממשכנתא', short: 'נסח נקי', owner: 'עו״ד' },
   notes: { title: 'הזמנת שטרות', short: 'שטרות', owner: 'רפאל' },
   fee: { title: 'תשלום שכר טרחה', short: 'שכר טרחה', owner: 'אבינתן' },
+  equity: { title: 'תשלום מהון עצמי', short: 'הון עצמי', owner: 'לקוח' },
   registration: { title: 'רישום משכנתא', short: 'רישום משכנתא', owner: 'עו״ד' },
   other: { title: 'משימה אחרת', short: 'אחר', owner: 'רפאל' },
 };
 export const GROUPS = [['release', 'מחכים לשחרור נוסף'], ['clean', 'מחכים לנסח נקי'], ['more', 'משימות נוספות לאחר ביצוע']];
+export const MONEY = ['release', 'fee', 'equity'];
+// תזכורת כמה שבועות מראש, ולכן חייבים תאריך
+export const ADVANCE = ['release', 'equity'];
 export const FILTERS = ['release', 'clean', 'notes', 'fee'];
 // השלב האחרון = המשימה בוצעה
 export const STAGES = {
@@ -28,7 +32,7 @@ export function groupOf(tasks) {
   return kinds.has('release') ? 'release' : kinds.has('clean') ? 'clean' : 'more';
 }
 export const nextRelease = (tasks) => openTasks(tasks).filter((t) => t.kind === 'release').sort((a, b) => String(a.due_on || '').localeCompare(String(b.due_on || '')))[0] || null;
-export const missingDate = (t) => t.kind === 'release' && !t.done && !t.due_on;
+export const missingDate = (t) => ADVANCE.includes(t.kind) && !t.done && !t.due_on;
 
 // קודם שחרור בלי תאריך, אחר כך לפי המועד הקרוב, ומי שאין לו מועד בסוף
 export function sortAfter(clients, tasksOf) {
@@ -62,12 +66,14 @@ export const dayText = (d) => { if (!d) return ''; const [y, m, x] = d.split('-'
 export function reminderPlan(t, today) {
   if (t.done || !t.due_on || t.due_on < today) return null;
   const d = new Date(`${t.due_on}T00:00:00Z`);
-  if (t.kind === 'release') d.setUTCDate(d.getUTCDate() - 7 * (t.remind_weeks ?? 3));
+  if (ADVANCE.includes(t.kind)) d.setUTCDate(d.getUTCDate() - 7 * (t.remind_weeks ?? 3));
+  // הון עצמי: שישי ושבת מקדימים ליום חמישי
+  if (t.kind === 'equity') while ([5, 6].includes(d.getUTCDay())) d.setUTCDate(d.getUTCDate() - 1);
   let on = d.toISOString().slice(0, 10);
   if (on < today) on = today;
   const x = new Date(`${on}T00:00:00Z`);
   while ([5, 6].includes(x.getUTCDay())) x.setUTCDate(x.getUTCDate() + 1);
-  return { on: x.toISOString().slice(0, 10), to: t.kind === 'release' ? ['רפאל', 'אבינתן'] : [t.owner === 'אבינתן' ? 'אבינתן' : 'רפאל'] };
+  return { on: x.toISOString().slice(0, 10), to: t.kind === 'release' ? ['רפאל', 'אבינתן'] : [t.kind === 'equity' || t.owner === 'אבינתן' ? 'אבינתן' : 'רפאל'] };
 }
 
 // ===== סמארט (R78) =====
