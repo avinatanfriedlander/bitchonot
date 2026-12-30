@@ -103,6 +103,12 @@ export function stageFor(station, list) {
   for (const k of station.keys) { const s = all.find((x) => stageKey(x) === k); if (s) return s; }
   return '';
 }
+// לוח הבטחונות מציג רק מי שבשלב בטחונות או בחינה (PRD R85). stages = השלבים בגיליון של התיקים שמחוברים ללקוח.
+// 'on' בלוח · 'done' בגיליון כבר בוצע, נשאר עד שלוחצים "בוצע" · 'off' בשלב אחר, יורד מהלוח · 'missing' אין תיק מחובר, נשאר
+export function boardPlace(stages) {
+  const ids = stages.map((s) => stationOf(s).id);
+  return !ids.length ? 'missing' : ids.some((i) => i === 8 || i === 9) ? 'on' : ids.some((i) => i === 10 || i === 11) ? 'done' : ids.includes('none') ? 'missing' : 'off';
+}
 export function nextStage(stage, list) {
   const at = STATIONS.indexOf(stationOf(stage));
   return at < 0 || at === STATIONS.length - 1 ? '' : stageFor(STATIONS[at + 1], list);

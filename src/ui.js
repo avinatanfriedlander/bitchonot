@@ -58,8 +58,13 @@ const progressOf = (cid) => L.progress(itemsOf(cid));
 const client = (id) => S.clients.find((c) => c.id === id);
 const metaLine = (c) => [c.deal_type, c.bank, c.lawyer ? `עו״ד ${c.lawyer}` : ''].filter(Boolean).map(esc).join(' · ');
 
+// מי בלוח לפי השלב בגיליון (PRD R85). null = הגיליון עוד לא נטען, ואז מציגים את כולם
+let places = null;
+const offBoard = (c) => !!c && !c.archived && places?.[c.id]?.state === 'off';
+// פתיחה של רשימה שמורה, של מי שלא בלוח. מי שבלוח ועובר שלב יורד גם מהפרטים
+const peekAt = (id) => { places = Case.boardPlaces(); return places && !offBoard(client(id)) ? null : id; };
 function visibleClients() {
-  const list = S.clients.filter((c) => !!c.archived === S.archive && L.matchesSearch(c, S.q));
+  const list = S.clients.filter((c) => !!c.archived === S.archive && !offBoard(c) && L.matchesSearch(c, S.q));
   const p = Object.fromEntries(list.map((c) => [c.id, progressOf(c.id)]));
   return L.sortClients(S.near && !S.archive ? list.filter((c) => L.isNearDone(p[c.id])) : list, p, S.sort);
 }
@@ -235,6 +240,8 @@ function setWaiting(n) {
   S.waiting = n;
   const b = document.getElementById('kcnt');
   if (b) b.textContent = n || '';
+  // הגיליון נטען או השתנה: מי שעבר שלב יורד מהלוח או חוזר אליו
+  if (S.view === 'board' && S.tab === 'docs' && JSON.stringify(Case.boardPlaces()) !== JSON.stringify(places)) renderRegions();
 }
 
 function refresh() {
@@ -270,7 +277,8 @@ function renderRegions() {
   if (S.drag) return; // באמצע גרירה לא מציירים מחדש. בסוף הגרירה הכול מצויר עם הנתונים העדכניים
   if (S.view !== 'board' || S.tab !== 'docs' || !document.getElementById('stats')) return;
   const a = document.activeElement, key = a?.dataset?.key, val = a?.value, pos = a?.selectionStart;
-  const st = L.statsFor(S.clients, S.items, S.reminders);
+  places = Case.boardPlaces();
+  const st = L.statsFor(S.clients.filter((c) => !offBoard(c)), S.items, S.reminders);
   document.getElementById('stats').innerHTML = `
     <button class="stat" data-act="stat-active" data-key="st-active" aria-pressed="${!S.near && !S.archive}" title="להציג את כל הלקוחות הפעילים"><b>${st.active}</b><span>לקוחות פעילים</span></button>
     <button class="stat" data-act="stat-near" data-key="st-near" aria-pressed="${S.near && !S.archive}" title="להציג רק לקוחות מ-80% ומעלה שעוד לא הושלמו"><b>${st.nearDone}</b><span>קרובים לסיום</span></button>
@@ -282,6 +290,7 @@ function renderRegions() {
   ].join('');
   const list = visibleClients();
   if (S.sel && !list.some((c) => c.id === S.sel) && !client(S.sel)) S.sel = null;
+  if (S.sel !== S.peek && offBoard(client(S.sel))) { S.sel = null; S.mobileOpen = false; }
   if (!S.sel && list.length && !narrow()) S.sel = list[0].id;
   // כפתורים ולא רשימה נפתחת: רשימה נפתחת נסגרת כשהמסך מתעדכן (רפאל 30.12.2026, R84)
   const sortOn = S.sort === 'default' ? 'progress-asc' : S.sort;
@@ -299,6 +308,8 @@ function renderRegions() {
 }
 
 function emptyHtml() {
+  const away = S.q && !S.archive && S.clients.find((c) => offBoard(c) && L.matchesSearch(c, S.q));
+  if (away) return `<div class="empty"><p>${esc(away.name)} לא בשלב בטחונות. השלב עכשיו: ${esc(places[away.id].stage)}.</p><button class="btn" data-act="select" data-id="${away.id}">פתח את הרשימה השמורה</button></div>`;
   if (S.q) return `<div class="empty"><p>לא נמצא לקוח בשם "${esc(S.q)}".</p></div>`;
   if (S.near && !S.archive) return '<div class="empty"><p>אין כרגע לקוחות שקרובים לסיום.</p><button class="btn" data-act="stat-active">הצג את כל הלקוחות</button></div>';
   if (S.archive) return `<div class="empty"><p>הארכיון ריק. לקוח שהושלם ועבר לארכיון יופיע כאן.</p></div>`;
@@ -338,6 +349,10 @@ function dueDialog(c) {
   });
 }
 
+function placeTag(c) {
+  const s = !c.archived && places && (places[c.id]?.state || 'missing');
+  return s === 'missing' ? '<span class="tag place">לא נמצא בגיליון</span>' : s === 'done' ? '<span class="tag place">בגיליון כתוב שבוצע. ללחוץ "בוצע"</span>' : '';
+}
 function cardHtml(c) {
   const p = progressOf(c.id);
   const missing = p.total - p.done;
@@ -346,7 +361,7 @@ function cardHtml(c) {
     <div class="meta">${metaLine(c)}</div>
     <div class="prog"><div class="bar" aria-hidden="true"><i style="width:${p.percent ?? 0}%"></i></div><span class="pct">${p.percent === null ? '—' : `${p.percent}%`}</span></div>
     <div class="foot">${p.complete ? '<span class="tag done">הושלם</span>' : p.total === 0 ? '<span class="meta">אין פריטים פעילים</span>' : `<span class="meta">עוד ${missing} ${missing === 1 ? 'מסמך חסר' : 'מסמכים חסרים'}</span>`}</div>
-    ${datesBox(c)}
+    ${datesBox(c)}${placeTag(c)}
   </button>`;
 }
 
@@ -376,6 +391,7 @@ function detailHtml(c) {
       : `<button class="link ${p.complete ? '' : 'quiet'}" data-act="archive">העבר לארכיון</button>`}
     ${isAdmin() ? '<button class="link danger" data-act="delete-client">מחק לקוח</button>' : ''}
   </div>
+  ${offBoard(c) ? `<p class="notes"><b>לא בלוח.</b> השלב עכשיו: ${esc(places[c.id].stage)}. הרשימה שמורה, ותחזור ללוח כשהלקוח יחזור לבטחונות.</p>` : ''}
   ${c.notes ? `<p class="notes">${esc(c.notes)}</p>` : ''}
   <ul class="list">${active.length ? L.openFirst(active).map((i) => itemHtml(i, canDrag)).join('') : '<li class="item"><span class="meta">אין פריטים פעילים. אפשר להחזיר פריט שהורד או להוסיף משימה.</span></li>'}</ul>
   <div class="add-row">${S.addOpen
@@ -784,7 +800,7 @@ app.addEventListener('click', (e) => {
     case 'executed': return executed(c);
     case 'menu': return mainMenu(b);
     case 'tab': if (tabDragged) return; return setTab(id);
-    case 'select': if (narrow()) S.listY = scrollY; S.sel = id; S.addOpen = false; S.mobileOpen = true; renderRegions(); if (narrow()) scrollTo(0, 0); return;
+    case 'select': if (narrow()) S.listY = scrollY; S.sel = id; S.peek = peekAt(id); S.addOpen = false; S.mobileOpen = true; renderRegions(); if (narrow()) scrollTo(0, 0); return;
     case 'back': S.mobileOpen = false; renderRegions(); scrollTo(0, S.listY || 0); return;
     case 'sort': S.sort = id; try { localStorage.setItem('lb-sort', id); } catch {} renderRegions(); return;
     case 'archive-view': S.archive = false; S.sel = null; return refresh();
@@ -949,7 +965,7 @@ async function boot() {
     if (!me?.role) return renderNoAccess(me?.email || s.user.email);
     S.me = me;
     await reload();
-    const openBoard = (id) => { Control.closeDialog(); S.sel = id; S.archive = !!client(id)?.archived; S.near = false; S.view = 'board'; S.mobileOpen = true; S.addOpen = false; setTab('docs'); };
+    const openBoard = (id) => { Control.closeDialog(); S.sel = id; S.peek = peekAt(id); S.archive = !!client(id)?.archived; S.near = false; S.view = 'board'; S.mobileOpen = true; S.addOpen = false; setTab('docs'); };
     Case.mount({ S, db, esc, dialog, chipGroup, toast, failMsg, upsert, reload, openBoard, boardProgress: progressOf, setStage: Control.setStage, stages: Control.stages, sheetClients: Control.sheetClients, changed: Control.render, executed,
       openIntake: (id) => { Control.closeDialog(); Intake.select(id); setTab('intake'); } });
     Control.mountControl(null, {
@@ -958,7 +974,7 @@ async function boot() {
       goto: (t) => setTab(t),
       // ביטוחים שמחכים למי שמוצג ב"משימות" (R18), ומעבר ללקוח בלחיצה
       insWaiting: (name) => L.insWaiting(S.items, S.clients, name),
-      openClient: (id) => { S.sel = id; S.archive = S.near = false; S.view = 'board'; S.mobileOpen = true; S.addOpen = false; setTab('docs'); },
+      openClient: (id) => { S.sel = id; S.peek = peekAt(id); S.archive = S.near = false; S.view = 'board'; S.mobileOpen = true; S.addOpen = false; setTab('docs'); },
     });
     if (!intakeReady) { intakeReady = true; Intake.mount({ S, db, esc, I, demo: DEMO, narrow, isAdmin, dialog, confirmDialog, chipGroup, popMenu, ringHtml, toast, failMsg, upsert, reload, DEAL_TYPES, BANKS,
       openBoard, moveStage: Case.moveFromIntake });

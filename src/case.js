@@ -113,7 +113,7 @@ function docsBox(c, intake) {
 function boardBox(c, board) {
   const p = board && o.boardProgress(board.id);
   return sec('board', 'בטחונות', !board ? 'עוד לא נפתח' : p.total ? `${p.done} מתוך ${p.total} הושלמו` : 'הרשימה ריקה', `${board
-    ? `<p class="k-note">${esc(board.bank)} · ${esc(board.deal_type)}</p>${progressRow(p, 'שורות הושלמו')}<div class="k-row">${btn('open-board', 'פתח בבטחונות')}</div>`
+    ? `<p class="k-note">${esc(board.bank)} · ${esc(board.deal_type)}</p>${progressRow(p, 'שורות הושלמו')}${offBoard(c, board) ? '<p class="k-text">הלקוח לא בשלב בטחונות, ולכן הוא לא מופיע בלוח. הרשימה שמורה, ותחזור ללוח כשהוא יחזור לבטחונות.</p>' : ''}<div class="k-row">${btn('open-board', offBoard(c, board) ? 'פתח את הרשימה השמורה' : 'פתח בבטחונות')}</div>`
     : `<p class="k-text">התיק עוד לא בבטחונות. אם הוא שם בשם אחר, בחר אותו:</p><div class="k-row">${linkSelect('board_client_id', o.S.clients.filter((x) => !x.archived), c.name)}</div>`}`);
 }
 
@@ -145,8 +145,16 @@ function live(c) {
   return docsBox(c, intake) + sec('banks', 'בנקים', sub, order.map((s) => bankGroup(c, s)).join('')) + boardBox(c, board);
 }
 
-// תאריכי הביצוע מלוח הבטחונות, לפי השם בגיליון (R81)
-export const boardDues = (names) => Object.fromEntries(names.map((name) => [name, linked({ name }).board]).filter(([, b]) => b?.due_date && !b.archived).map(([name, b]) => [name, { on: b.due_date, id: b.id }]));
+// מי בלוח הבטחונות ומי ירד ממנו, לפי השלב בגיליון (R85). הגיליון לא נטען: null, והלוח מציג את כולם.
+export function boardPlaces() {
+  const list = o ? o.sheetClients() : [], by = {}; if (!list.length) return null;
+  for (const c of list) { const b = linked(c).board; if (b) (by[b.id] ||= []).push(c); }
+  return Object.fromEntries(Object.entries(by).map(([id, cs]) => [id, { state: K.boardPlace(cs.map((c) => c.stage)), name: cs[0].name, stage: K.stationOf(cs[0].stage).name }]));
+}
+const offBoard = (c, board) => !!board && !board.archived && K.boardPlace([c.stage]) === 'off';
+
+// תאריכי הביצוע מלוח הבטחונות, לפי השם בגיליון (R81). רק למי שבלוח.
+export const boardDues = (names, places = boardPlaces()) => Object.fromEntries(names.map((name) => [name, linked({ name }).board]).filter(([, b]) => b?.due_date && !b.archived && places?.[b.id]?.state !== 'off').map(([name, b]) => [name, { on: b.due_date, id: b.id }]));
 
 // שם אחד לכל לקוח (R83): השם בבטחונות או באיסוף מסמכים -> השם בגיליון, לפי החיבור
 export const aliases = (names) => Object.fromEntries(names.flatMap((name) => { const { intake, board } = linked({ name }); return [intake, board].filter((x) => x && !names.includes(x.name)).map((x) => [x.name, name]); }));
@@ -259,10 +267,23 @@ function moveDialog(c, intake, done, to) {
       catch { msg += '. הלקוח נשאר באיסוף מסמכים'; }
     }
     if (to.id === 8 && !linked(c).board) msg += '. עוד צריך לפתוח אותו בלשונית "בטחונות"';
+    const off = offBoard(c, linked(c).board) && linked(c).board;
+    if (off) msg += '. הוא ירד מלוח הבטחונות, והרשימה שלו נשמרה';
     refresh(c); o.changed(); done?.(finish); o.toast(msg);
+    if (off) setTimeout(() => remindersDialog(off), 0);
     // לקוח שעדיין בבטחונות ובוצע: שואלים "מה נשאר?" ומעבירים אותו ל"אחרי ביצוע" (PRD R77)
     const { board } = linked(c);
     if ([10, 11].includes(to.id) && board && !board.archived) setTimeout(() => o.executed(board), 0);
+  });
+}
+// לקוח שירד מהלוח ויש לו תזכורות שעוד לא נשלחו: להשאיר או לבטל
+function remindersDialog(board) {
+  const list = o.S.reminders.filter((r) => r.client_id === board.id && r.status === 'pending'); if (!list.length) return;
+  o.dialog(`<h2>מה עם התזכורות?</h2><p class="hint">ל${esc(board.name)} יש ${list.length === 1 ? 'תזכורת אחת שעוד לא נשלחה' : `${list.length} תזכורות שעוד לא נשלחו`}. להשאיר או לבטל?</p>
+    <p class="err" role="alert"></p><div class="row"><button class="btn primary" type="button" data-close>להשאיר</button><button class="btn" type="submit">לבטל</button></div>`,
+  async () => {
+    try { for (const r of list) o.upsert('reminders', await o.db.cancelReminder(r.id)); } catch { return 'לא כל התזכורות בוטלו. נסה שוב.'; }
+    o.toast('התזכורות בוטלו');
   });
 }
 export const move = (c, done) => moveDialog(c, linked(c).intake, done);
