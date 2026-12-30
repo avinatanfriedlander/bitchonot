@@ -157,3 +157,16 @@ test('collateral board: only clients in the collateral stage, nobody vanishes by
   assert.deepEqual([p('י - בוצע'), p('יד - משימות לאחר ביצוע'), p(), p('שלב לא מוכר')], ['done', 'done', 'missing', 'missing']);
   assert.equal(p('ב - משא ומתן', 'א - בטחונות'), 'on');
 });
+
+test('a task written with another form of the name finds the one sheet client, and never guesses', () => {
+  const names = ['משפחת ארזי', 'נועם ואדל ברקאי', 'דנה ומיכל שדה', 'יואב שדה', 'תמיר דביר - הלוואת קבלן', 'משפחת דוד'];
+  const m = (n) => K.matchName(n, names);
+  assert.equal(m('גיל ורותי ארזי'), 'משפחת ארזי');
+  assert.equal(m('חתימות ברקאי'), 'נועם ואדל ברקאי');
+  assert.equal(m('אדל ברקאי'), 'נועם ואדל ברקאי');
+  assert.equal(m('תמיר ויעל דביר'), 'תמיר דביר - הלוואת קבלן');
+  assert.equal(m('חתימות שדה'), '');
+  assert.equal(m('דוד ולאה גפן'), '');
+  assert.equal(m('לקוח חדש'), '');
+  assert.equal(m('יואב שדה'), '');
+});
