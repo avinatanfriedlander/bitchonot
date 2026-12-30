@@ -231,6 +231,7 @@ dialog.dlg::backdrop { background: rgba(45, 54, 131, .35); }
 .sortbar button[aria-pressed=true] { background: var(--purple); border-color: var(--purple); color: #fff; }
 .sortbar button[aria-pressed=true] small { color: #fff; }
 @media (max-width: 599px) { .sortbar { display: grid; grid-template-columns: 1fr 1fr; } .sortbar > span { grid-column: 1 / -1; } .sortbar button { padding: 4px 6px; } }
+.card .tag.place { display: block; width: fit-content; margin-top: 8px; background: #FFF1E6; color: #B34D0B; }
 .tag.due { background: #EDE6F3; color: var(--purple); }
 .tag.due.soon { background: #FFF1E6; color: #B34D0B; }
 .tag.due.late { background: #FDECEC; color: var(--danger); }
