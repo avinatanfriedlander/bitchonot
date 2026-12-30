@@ -150,3 +150,10 @@ test('one name per client: other names of a linked client show the sheet name', 
   assert.deepEqual([at('p:q'), at('p:z'), at('i:1')], ['משפחת א', 'אחר', 'משפחת א']);
   assert.equal(K.nameOf(null, ' א '), 'א');
 });
+
+test('collateral board: only clients in the collateral stage, nobody vanishes by mistake', () => {
+  const p = (...s) => K.boardPlace(s);
+  assert.deepEqual([p('א - בטחונות'), p('ג - בחינה'), p('ב - משא ומתן'), p('ז - הגשה לאישור עקרוני'), p('כ - פולואפ')], ['on', 'on', 'off', 'off', 'off']);
+  assert.deepEqual([p('י - בוצע'), p('יד - משימות לאחר ביצוע'), p(), p('שלב לא מוכר')], ['done', 'done', 'missing', 'missing']);
+  assert.equal(p('ב - משא ומתן', 'א - בטחונות'), 'on');
+});
