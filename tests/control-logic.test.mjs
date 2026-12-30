@@ -142,3 +142,11 @@ test('one execution date: the collateral board wins over the sheet', () => {
   assert.deepEqual([a.dueRaw, a.boardId, K.isLate(a, now)], ['15.1.27', 'x', false]);
   assert.deepEqual([b.dueRaw, b.boardId, K.isLate(b, now)], ['1.12.26', '', true]);
 });
+
+test('one name per client: other names of a linked client show the sheet name', () => {
+  const d = data([row('משפחת א', '', 'א - בטחונות', '', 'א- אבינתן')], { alias: { 'דן ורות א': 'משפחת א' }, pending: [{ id: 'q', owner: 'אבינתן', kind: 'question', client: 'דן ורות א', text: 'לבדוק', createdAt: '2026-12-28T08:00:00' }, { id: 'z', owner: 'אבינתן', kind: 'question', client: 'אחר', text: 'לבדוק', createdAt: '2026-12-28T08:00:00' }] });
+  const rows = K.dayRows(d, 'אבינתן', {}, [{ key: 'i:1', red: true, name: 'דן ורות א', text: 'ביטוח' }], new Date(2026, 11, 29));
+  const at = (k) => rows.find((r) => r.key === k).name;
+  assert.deepEqual([at('p:q'), at('p:z'), at('i:1')], ['משפחת א', 'אחר', 'משפחת א']);
+  assert.equal(K.nameOf(null, ' א '), 'א');
+});

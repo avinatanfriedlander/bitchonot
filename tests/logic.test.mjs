@@ -279,3 +279,8 @@ test('remindersToday: only unsent ones of today (Israel time), by hour', () => {
   const list = [r('late', '2026-12-29T15:00:00Z'), r('early', '2026-12-29T09:07:04.838215+00:00', 'queued'), r('sent', '2026-12-29T08:00:00Z', 'sent'), r('tomorrow', '2026-12-29T22:30:00Z')];
   assert.deepEqual(remindersToday(list, now).map((x) => x.id), ['early', 'late']);
 });
+
+test('sort by approval: least time left first (expired too), empty last', () => {
+  const list = [{ id: 'a', name: 'א', approval_until: '2027-01-14' }, { id: 'b', name: 'ב', approval_until: null }, { id: 'c', name: 'ג', approval_until: '2026-12-11' }, { id: 'd', name: 'ד', approval_until: '2027-01-06' }];
+  assert.deepEqual(sortClients(list, {}, 'approval').map((c) => c.id), ['c', 'd', 'a', 'b']);
+});
