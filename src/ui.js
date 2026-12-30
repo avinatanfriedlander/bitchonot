@@ -189,12 +189,14 @@ function renderShell() {
 
 // הסדר ההתחלתי, מימין לשמאל. גרירה משנה אותו ונשמרת במכשיר הזה (PRD R56).
 const TABS = [['system', 'מצב המערכת'], ['intake', 'איסוף מסמכים'], ['docs', 'בטחונות'], ['after', 'אחרי ביצוע'], ['waiting', 'משימות'], ['clients', 'הלקוחות']];
+// בטלפון "משימות" ראשונה, והסדר נשמר בנפרד מהמחשב (PRD R86)
+const tabsKey = () => (narrow() ? 'lb-tabs-m' : 'lb-tabs');
 function tabOrder() {
-  let ids = []; try { ids = JSON.parse(localStorage.getItem('lb-tabs')) || []; } catch {}
+  let ids = narrow() ? ['waiting'] : []; try { ids = JSON.parse(localStorage.getItem(tabsKey())) || ids; } catch {}
   const at = (t) => { const i = ids.indexOf(t[0]); return i < 0 ? 99 : i; };
   return [...TABS].sort((a, b) => at(a) - at(b));
 }
-const saveTabs = (nav) => { try { localStorage.setItem('lb-tabs', JSON.stringify([...nav.children].map((b) => b.dataset.id))); } catch {} };
+const saveTabs = (nav) => { try { localStorage.setItem(tabsKey(), JSON.stringify([...nav.children].map((b) => b.dataset.id))); } catch {} };
 let tabDragged = false;
 // במחשב גוררים מיד. באצבע מחזיקים רגע ואז גוררים, כדי שגלילה של השורה תמשיך לעבוד.
 app.addEventListener('pointerdown', (e) => {
@@ -611,8 +613,8 @@ async function toggle(id) {
   const before = { done: it.done, done_by: it.done_by, done_at: it.done_at };
   Object.assign(it, { done: !it.done, done_by: !it.done ? S.me.display_name : null, done_at: !it.done ? new Date().toISOString() : null });
   renderRegions();
-  try { upsert('items', await db.toggleItem(id, it.done)); renderRegions(); }
-  catch (e) { Object.assign(it, before); renderRegions(); toast(failMsg(e), true); }
+  try { upsert('items', await db.toggleItem(id, it.done)); renderRegions(); return true; }
+  catch (e) { Object.assign(it, before); renderRegions(); toast(failMsg(e), true); return false; }
 }
 
 // "הקם ליד" / "הכן חתימה ירוקה" / "שלחתי ללקוחות": מסמן מיד, ואם השמירה נכשלה – מחזיר כמו שהיה
@@ -966,7 +968,7 @@ async function boot() {
     S.me = me;
     await reload();
     const openBoard = (id) => { Control.closeDialog(); S.sel = id; S.peek = peekAt(id); S.archive = !!client(id)?.archived; S.near = false; S.view = 'board'; S.mobileOpen = true; S.addOpen = false; setTab('docs'); };
-    Case.mount({ S, db, esc, dialog, chipGroup, toast, failMsg, upsert, reload, openBoard, boardProgress: progressOf, setStage: Control.setStage, stages: Control.stages, sheetClients: Control.sheetClients, changed: Control.render, executed,
+    Case.mount({ S, db, esc, dialog, chipGroup, toast, failMsg, upsert, reload, openBoard, boardProgress: progressOf, boardItems: itemsOf, toggleItem: toggle, docStatus: Intake.statusDialog, checkIcon: I.check, setStage: Control.setStage, stages: Control.stages, sheetClients: Control.sheetClients, changed: Control.render, executed,
       openIntake: (id) => { Control.closeDialog(); Intake.select(id); setTab('intake'); } });
     Control.mountControl(null, {
       card: Case,

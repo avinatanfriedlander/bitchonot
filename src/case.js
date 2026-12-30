@@ -3,6 +3,7 @@
 import * as C from './case-logic.js';
 import * as K from './control-logic.js';
 import * as N from './intake-logic.js';
+import { openFirst } from './logic.js';
 
 let o = null; // הכלים שמגיעים מ-ui.js
 export function mount(opts) { o = opts; }
@@ -41,6 +42,7 @@ export function center() {
 export function refresh(c) {
   if (!$('kcLive') || $('kcLive').contains(document.activeElement) && document.activeElement.tagName === 'SELECT') return;
   const all = [...document.querySelectorAll('.k-dlg .k-sec')], datesBox = all.find((x) => x.dataset.sec === 'dates');
+  if (open) open.ok = new Set([...document.querySelectorAll('.k-dlg .k-ok[open]')].map((x) => x.dataset.ok));
   if (open?.name === c.name && open.stage === c.stage) open.set = new Set(all.filter((x) => x.open).map((x) => x.dataset.sec));
   else { resetOpen(c); datesBox.open = open.set.has('dates'); }
   $('kcTop').innerHTML = path(c); $('kcLive').innerHTML = live(c); $('ksum-dates').innerHTML = datesSum(c); center();
@@ -101,19 +103,39 @@ function linkSelect(col, list, name) {
 function progressRow(p, unit) {
   return `<div class="k-bar" aria-hidden="true"><i style="width:${p.percent ?? 0}%"></i></div><p class="k-text">${p.total ? `${p.done} מתוך ${p.total} ${unit}` : 'הרשימה ריקה'}</p>`;
 }
+// המסמכים בתוך הכרטיס, באותו מראה של לוח הבטחונות (PRD R88): קודם מה שחסר, ומה שתקין מקופל
+const mini = (d) => d.slice(5).split('-').reverse().map(Number).join('.');
+const line = (act, id, title, ok, sub, tags, side = '') => `<li class="item${ok ? ' done' : ''}"><button class="check" type="button" role="checkbox" aria-checked="${ok}" aria-label="${esc(title)}" data-kc="${act}" data-id="${id}">${o.checkIcon}</button>
+  <div class="ibody"><div class="ititle">${esc(title)}</div>${sub ? `<div class="isub">${sub}</div>` : ''}${tags ? `<div class="itags">${tags}</div>` : ''}</div>${side ? `<div class="iside">${side}</div>` : ''}</li>`;
+function docLine(d) {
+  const ok = d.status === 'ok', sub = [d.received_on ? `הגיע ${mini(d.received_on)}` : '', esc(d.note)].filter(Boolean).join(' · ');
+  return line('doc-toggle', d.id, d.title, ok, sub, !ok && d.client_update ? `<span class="tag">עדכון: ${esc(d.client_update)}</span>` : '',
+    ok ? '' : `<button class="tag i-${d.status}" type="button" data-kc="doc-status" data-id="${d.id}" aria-label="מצב: ${N.STATUS[d.status]}. לשינוי">${N.SHORT[d.status]}</button>`);
+}
+const itemLine = (i) => line('item-toggle', i.id, i.title, i.done, esc(i.note), i.done ? '' : (i.owner ? `<span class="tag own">אצל ${esc(i.owner)}</span>` : '') + (i.optional ? '<span class="tag">לפי הצורך</span>' : ''));
+const folded = (key, label, rows) => (rows.length ? `<details class="k-ok" data-ok="${key}"${open.ok?.has(key) ? ' open' : ''}><summary>${label} (${rows.length})</summary><ul class="list">${rows.join('')}</ul></details>` : '');
+function docRows(intake) {
+  const all = docsOf(intake).filter((d) => !d.removed), left = all.filter((d) => d.status !== 'ok'), people = Array.isArray(intake.people) ? intake.people : [];
+  return N.groupByPerson(left, people).map((g) => `<div class="k-docs"><b>${esc(g.person || 'כל התיק')}</b><ul class="list">${g.docs.map(docLine).join('')}</ul></div>`).join('')
+    + folded('docs', 'תקינים', N.groupByPerson(all.filter((d) => d.status === 'ok'), people).flatMap((g) => g.docs.map((d) => docLine({ ...d, title: d.person ? `${d.title} – ${d.person}` : d.title }))));
+}
+function boardRows(board) {
+  const all = openFirst(o.boardItems(board.id)).filter((i) => !i.removed), left = all.filter((i) => !i.done);
+  return (left.length ? `<div class="k-docs"><b>מה חסר</b><ul class="list">${left.map(itemLine).join('')}</ul></div>` : '') + folded('board', 'הושלמו', all.filter((i) => i.done).map(itemLine));
+}
 function docsBox(c, intake) {
   const f = fileOf(c), p = intake && N.progress(docsOf(intake));
   const soon = C.startsSoon(f), n = C.daysUntil(f?.start_date);
   const warn = soon && p && !p.complete ? `<p class="k-err">ההליך מתחיל ${n ? `בעוד ${n} ימים` : 'היום'}, ו-${p.total - p.done} מסמכים עוד לא תקינים.</p>` : soon && !p ? `<p class="k-err">ההליך מתחיל ${n ? `בעוד ${n} ימים` : 'היום'}, ואין לתיק רשימת מסמכים.</p>` : '';
-  const sub = !p ? 'אין רשימה' : !p.total ? 'הרשימה ריקה' : p.complete ? 'הכול תקין' : `${p.done} מתוך ${p.total} תקינים`;
+  const sub = !p ? 'אין רשימה' : !p.total ? 'הרשימה ריקה' : p.complete ? 'הכול תקין' : [[p.bad, 'לא תקין'], [p.check, 'לבדוק'], [p.missing, 'חסר']].filter(([k]) => k).map(([k, t]) => `${k} ${t}`).join(' · ');
   return sec('docs', 'מסמכים', sub, `${warn}${intake
-    ? progressRow(p, 'מסמכים תקינים') + `<div class="k-row">${btn('open-intake', 'פתח באיסוף מסמכים')}${btn('ask', 'אבינתן מבקש מסמכים', 'pur')}</div>`
+    ? progressRow(p, 'מסמכים תקינים') + docRows(intake) + `<div class="k-row">${btn('open-intake', 'פתח באיסוף מסמכים')}${btn('ask', 'אבינתן מבקש מסמכים', 'pur')}</div>`
     : `<p class="k-text">אין עדיין רשימת מסמכים שמחוברת לתיק הזה. אם היא קיימת בשם אחר, בחר אותה:</p><div class="k-row">${linkSelect('intake_client_id', o.S.intake_clients, c.name)}${btn('ask', 'אבינתן מבקש מסמכים', 'pur')}</div>`}`);
 }
 function boardBox(c, board) {
   const p = board && o.boardProgress(board.id);
   return sec('board', 'בטחונות', !board ? 'עוד לא נפתח' : p.total ? `${p.done} מתוך ${p.total} הושלמו` : 'הרשימה ריקה', `${board
-    ? `<p class="k-note">${esc(board.bank)} · ${esc(board.deal_type)}</p>${progressRow(p, 'שורות הושלמו')}${offBoard(c, board) ? '<p class="k-text">הלקוח לא בשלב בטחונות, ולכן הוא לא מופיע בלוח. הרשימה שמורה, ותחזור ללוח כשהוא יחזור לבטחונות.</p>' : ''}<div class="k-row">${btn('open-board', offBoard(c, board) ? 'פתח את הרשימה השמורה' : 'פתח בבטחונות')}</div>`
+    ? `<p class="k-note">${esc(board.bank)} · ${esc(board.deal_type)}</p>${progressRow(p, 'שורות הושלמו')}${boardRows(board)}${offBoard(c, board) ? '<p class="k-text">הלקוח לא בשלב בטחונות, ולכן הוא לא מופיע בלוח. הרשימה שמורה, ותחזור ללוח כשהוא יחזור לבטחונות.</p>' : ''}<div class="k-row">${btn('open-board', offBoard(c, board) ? 'פתח את הרשימה השמורה' : 'פתח בבטחונות')}</div>`
     : `<p class="k-text">התיק עוד לא בבטחונות. אם הוא שם בשם אחר, בחר אותו:</p><div class="k-row">${linkSelect('board_client_id', o.S.clients.filter((x) => !x.archived), c.name)}</div>`}`);
 }
 
@@ -328,6 +350,9 @@ export function onClick(e, c) {
     case 'move': moveDialog(c, linked(c).intake, null, b.dataset.to); break;
     case 'sign': signDialog(c); break;
     case 'rename': act(c, b, async () => { o.upsert('case_files', await o.db.renameCase(b.dataset.id, c.name)); await o.reload(); resetDates(c); }, 'התיק חובר'); break;
+    case 'doc-toggle': { const d = o.S.intake_docs.find((x) => x.id === b.dataset.id); act(c, b, async () => o.upsert('intake_docs', await o.db.updateIntakeDoc(d.id, { status: d.status === 'ok' ? 'missing' : 'ok' }))); break; }
+    case 'doc-status': o.docStatus(o.S.intake_docs.find((x) => x.id === b.dataset.id), () => { refresh(c); o.changed(); }); break;
+    case 'item-toggle': b.disabled = true; o.toggleItem(b.dataset.id).then(() => { refresh(c); o.changed(); }); break;
     case 'open-intake': o.openIntake(linked(c).intake.id); break;
     case 'open-board': o.openBoard(linked(c).board.id); break;
     case 'bank-add': act(c, b, async () => { const f = fileOf(c) || await saveFile(c, {}); o.upsert('case_banks', await o.db.addCaseBank({ case_id: f.id, stage: b.dataset.stage, bank: b.dataset.bank })); }); break;

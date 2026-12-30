@@ -54,6 +54,21 @@ export function meetDate(v) {
 // שם אחד לכל לקוח (PRD R83): שם אחר של אותו לקוח מוצג בשם שבגיליון
 export const nameOf = (data, name) => { const n = String(name || '').trim(); return data?.alias?.[n] || n; };
 
+// שם שנכתב אחרת (PRD R87): "דוד וליז עובדיה" = "משפחת עובדיה". רק כשכל המילים של השם הקצר נמצאות בארוך, ויש בגיליון התאמה אחת בלבד.
+// שם של מילה אחת חייב להיות שם המשפחה, כלומר המילה האחרונה. ספק = השם נשאר כמו שנכתב.
+const NOISE = /^(משפחת|משפ|חתימות|חתימה|פגישה|פגישת|סיכום|זום|לקוח|לקוחות|של|הלוואת|הלוואות|קבלן|משכנתא|שחרור|נוסף)$/;
+const nameWords = (s) => String(s || '').replace(/['׳"״\u200e\u200f\u202a-\u202e]/g, '').split(/[\s\-–,()/+]+/).filter((w) => w.length > 1 && !NOISE.test(w));
+const bare = (w) => (w.length > 3 && w[0] === 'ו' ? w.slice(1) : w);
+const inside = (a, b) => a.every((w) => b.some((x) => x === w || bare(x) === bare(w)));
+export function matchName(name, names) {
+  if (!name || names.includes(name)) return '';
+  const n = nameWords(name); if (!n.length) return '';
+  const same = names.filter((x) => { const w = nameWords(x); return w.length && (inside(w, n) || inside(n, w)); });
+  if (same.length !== 1) return '';
+  const w = nameWords(same[0]);
+  return w.length === 1 && n.length > 1 && w[0] !== n.at(-1) ? '' : same[0];
+}
+
 export function clients(data) {
   if (!data) return [];
   const out = [];

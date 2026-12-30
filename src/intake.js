@@ -121,7 +121,7 @@ async function toggle(id) {
   try { await setDoc(id, { status }); render(); } catch (e) { Object.assign(d, before); render(); o.toast(o.failMsg(e), true); }
 }
 
-function statusDialog(d) {
+export function statusDialog(d, done) {
   o.dialog(`<h2>מצב המסמך</h2><p class="hint">${esc(d.title)}${d.person ? ` – ${esc(d.person)}` : ''}</p>
     <div class="field">${o.chipGroup('st', Object.values(N.STATUS), N.STATUS[d.status])}</div>
     <label class="field"><span>עדכון מהלקוח</span><textarea name="upd" maxlength="300" placeholder="למשל: 27.12 כתב שהרישיון יישלח בשבוע הבא">${esc(d.client_update)}</textarea></label>
@@ -131,7 +131,7 @@ function statusDialog(d) {
     <p class="err" role="alert"></p><div class="row"><button class="btn primary" type="submit">שמירה</button><button class="btn" data-close>ביטול</button></div>`,
   async (f) => {
     const status = Object.keys(N.STATUS).find((k) => N.STATUS[k] === f.querySelector('[name=st]:checked')?.value) || d.status;
-    await setDoc(d.id, { status, note: f.note.value.trim() || null, ask: f.ask.value.trim() || null, client_update: f.upd.value.trim() || null }); render();
+    await setDoc(d.id, { status, note: f.note.value.trim() || null, ask: f.ask.value.trim() || null, client_update: f.upd.value.trim() || null }); render(); done?.();
   });
 }
 

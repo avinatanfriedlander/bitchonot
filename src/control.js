@@ -30,7 +30,16 @@ const S = { me: '', viewAs: '', tab: 'waiting', q: '', mgr: 'הכל', station: '
 let root = null, opts = null, dlg = null, timer = null;
 
 const clients = () => K.clients(S.data);
-const syncBoard = () => { if (S.data && opts?.card) { const names = clients().map((c) => c.name); S.data.boardDue = opts.card.boardDues(names); S.data.alias = opts.card.aliases(names); } };
+const syncBoard = () => { if (S.data && opts?.card) { const names = clients().map((c) => c.name); S.data.boardDue = opts.card.boardDues(names); S.data.alias = { ...likeNames(names), ...opts.card.aliases(names) }; } };
+// שמות של משימות, פגישות והודעות שלא כתובים כמו בגיליון (R87). מחושב רק כשהנתונים השתנו.
+let like = { data: null, map: {} };
+function likeNames(names) {
+  if (like.data !== S.data) {
+    const used = new Set([...S.data.pending, ...(S.data.meetings || []), ...S.data.messages].map((x) => String(x.client || '').trim()));
+    like = { data: S.data, map: Object.fromEntries([...used].map((n) => [n, K.matchName(n, names)]).filter(([, v]) => v)) };
+  }
+  return like.map;
+}
 const parts = () => K.waitingParts(S.data, S.viewAs, S.gone, today());
 const hidden = (key) => !!S.data && S.data.hides.includes(key);
 const clientKey = (c) => K.clientKey(c, S.viewAs);
