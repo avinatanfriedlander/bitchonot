@@ -114,6 +114,13 @@ button.tag.rem { border: 1px solid #FFD8BC; }
 .bell { border: 0; background: none; min-height: 44px; padding: 0 6px; display: inline-flex; align-items: center; gap: 6px; color: var(--navy); font-weight: 600; }
 .more { border: 0; background: none; width: 40px; height: 44px; border-radius: 10px; color: var(--muted); display: grid; place-items: center; }
 .more:hover, .bell:hover { background: var(--soft); border-radius: 10px; }
+/* המסמכים בתוך הכרטיס של הלקוח (PRD R88) */
+.k-docs { margin-top: 16px; }
+.k-docs > b { color: var(--purple); font-family: var(--head); font-size: 18px; }
+.k-docs .list { margin-top: 6px; }
+.k-dlg .item { padding: 12px 0; }
+.k-dlg .k-ok { border-top: 1px solid var(--line); margin: 0 0 12px; }
+.k-dlg .k-ok summary { min-height: 44px; display: flex; align-items: center; color: var(--muted); }
 /* גרירת משימות למעלה ולמטה (רפאל 22.12.2026, PRD R28) */
 .grip { border: 0; background: none; width: 32px; height: 44px; flex: none; margin: -3px 0 0; margin-inline: -8px -10px; padding: 0; border-radius: 10px; color: #A9A5BB; display: grid; place-items: center; cursor: grab; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .grip:hover { background: var(--soft); color: var(--purple); }
