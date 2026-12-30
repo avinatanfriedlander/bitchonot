@@ -283,7 +283,9 @@ function renderRegions() {
   const list = visibleClients();
   if (S.sel && !list.some((c) => c.id === S.sel) && !client(S.sel)) S.sel = null;
   if (!S.sel && list.length && !narrow()) S.sel = list[0].id;
-  const sortBar = S.clients.length ? `<label class="sortbar"><span>מיון</span><select id="sortSel" data-key="sort" aria-label="מיון הלקוחות">${L.SORTS.map(([v, t]) => `<option value="${v}"${S.sort === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>` : '';
+  // כפתורים ולא רשימה נפתחת: רשימה נפתחת נסגרת כשהמסך מתעדכן (רפאל 30.12.2026, R84)
+  const sortOn = S.sort === 'default' ? 'progress-asc' : S.sort;
+  const sortBar = S.clients.length ? `<div class="sortbar" role="group" aria-label="מיון הלקוחות"><span>מיון</span>${L.SORTS.map(([v, t, sub]) => `<button type="button" data-act="sort" data-id="${v}" data-key="sort-${v}" aria-pressed="${sortOn === v}"><b>${t}</b><small>${sub}</small></button>`).join('')}</div>` : '';
   document.getElementById('cards').innerHTML = sortBar + (list.length ? list.map(cardHtml).join('') : emptyHtml());
   const d = document.getElementById('detail');
   const c = client(S.sel);
@@ -784,6 +786,7 @@ app.addEventListener('click', (e) => {
     case 'tab': if (tabDragged) return; return setTab(id);
     case 'select': if (narrow()) S.listY = scrollY; S.sel = id; S.addOpen = false; S.mobileOpen = true; renderRegions(); if (narrow()) scrollTo(0, 0); return;
     case 'back': S.mobileOpen = false; renderRegions(); scrollTo(0, S.listY || 0); return;
+    case 'sort': S.sort = id; try { localStorage.setItem('lb-sort', id); } catch {} renderRegions(); return;
     case 'archive-view': S.archive = false; S.sel = null; return refresh();
     case 'toggle': return toggle(id);
     case 'remind': return reminderDialog(S.items.find((i) => i.id === id));
@@ -897,7 +900,6 @@ app.addEventListener('input', (e) => {
   if (e.target.dataset.rule !== undefined) { S.rules.rows[+e.target.dataset.rule].title = e.target.value; markDirtyQuiet(); }
 });
 app.addEventListener('change', (e) => {
-  if (e.target.id === 'sortSel') { S.sort = e.target.value; try { localStorage.setItem('lb-sort', S.sort); } catch {} renderRegions(); return; }
   if (e.target.dataset.opt !== undefined) { S.rules.rows[+e.target.dataset.opt].optional = e.target.checked; markDirtyQuiet(); }
 });
 function markDirtyQuiet() {

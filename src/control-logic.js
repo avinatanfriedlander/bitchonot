@@ -51,6 +51,9 @@ export function meetDate(v) {
   return `${m[3]}.${m[2]}.${m[1]}` + (m[4] && `${m[4]}:${m[5]}` !== '00:00' ? `, ${m[4]}:${m[5]}` : '');
 }
 
+// שם אחד לכל לקוח (PRD R83): שם אחר של אותו לקוח מוצג בשם שבגיליון
+export const nameOf = (data, name) => { const n = String(name || '').trim(); return data?.alias?.[n] || n; };
+
 export function clients(data) {
   if (!data) return [];
   const out = [];
@@ -193,9 +196,9 @@ export function dayRows(data, me, gone = {}, waiting = [], now = new Date()) {
   const w = waitingParts(data, me, gone, now), rows = [], seen = new Set();
   for (const p of w.mine) {
     const due = dueOf(p, data.hides, now);
-    rows.push({ key: 'p:' + p.id, kind: p.kind === 'task' || p.kind === 'approval' ? p.kind : 'question', name: p.client || 'כללי', text: shortText(p), group: dayGroup(due, now), due, hot: !due && /דחוף/.test(p.text || ''), label: dueLabel(due, now) || (/דחוף/.test(p.text || '') ? 'דחוף' : ''), late: !!due && due.at < dayStart(now), at: String(p.createdAt || ''), p });
+    rows.push({ key: 'p:' + p.id, kind: p.kind === 'task' || p.kind === 'approval' ? p.kind : 'question', name: nameOf(data, p.client) || 'כללי', text: shortText(p), group: dayGroup(due, now), due, hot: !due && /דחוף/.test(p.text || ''), label: dueLabel(due, now) || (/דחוף/.test(p.text || '') ? 'דחוף' : ''), late: !!due && due.at < dayStart(now), at: String(p.createdAt || ''), p });
   }
-  for (const x of waiting) rows.push({ kind: 'board', group: x.red ? 'today' : 'none', label: x.red ? 'מחכה לך' : 'ביקשת', late: !!x.red, at: '', due: null, ...x });
+  for (const x of waiting) rows.push({ kind: 'board', group: x.red ? 'today' : 'none', label: x.red ? 'מחכה לך' : 'ביקשת', late: !!x.red, at: '', due: null, ...x, name: nameOf(data, x.name) });
   const client = (list, label, group, late) => list.forEach((c) => {
     if (seen.has(c.row)) return; seen.add(c.row);
     rows.push({ key: 'c:' + c.row, kind: 'client', name: c.name, text: String(c.notes || c.claudeDocs || c.stage).replace(/\s+/g, ' ').trim(), group, label, late, at: '', due: null, c });

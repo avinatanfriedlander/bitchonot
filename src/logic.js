@@ -117,14 +117,15 @@ export function buildChecklist(templateRows) {
 
 // mode: 'default' (הכי פחות מתקדם קודם, גמורים בסוף) · 'due' (תאריך ביצוע קרוב קודם, בלי תאריך בסוף)
 // · 'progress-desc' (מהגבוה לנמוך) · 'progress-asc' (מהנמוך לגבוה). שוויון – לפי שם.
-export const SORTS = [['default', 'ברירת מחדל'], ['due', 'תאריך ביצוע – הדחוף קודם'], ['progress-desc', 'התקדמות – מהגבוה לנמוך'], ['progress-asc', 'התקדמות – מהנמוך לגבוה']];
+// 'approval' (תוקף אישור עקרוני: הכי מעט זמן קודם, גם מי שפג; בלי תאריך בסוף). 'default' = מהנמוך לגבוה, ולכן אין לו כפתור.
+export const SORTS = [['due', 'תאריך ביצוע', 'הדחוף קודם'], ['approval', 'תוקף אישור עקרוני', 'הדחוף קודם'], ['progress-desc', 'התקדמות', 'מהגבוה לנמוך'], ['progress-asc', 'התקדמות', 'מהנמוך לגבוה']];
 export function sortClients(clients, progressById, mode = 'default') {
   const key = (c) => progressById[c.id] || { percent: null, complete: false };
   const pct = (c) => key(c).percent ?? 0;
   const byName = (a, b) => String(a.name).localeCompare(String(b.name), 'he');
   return [...clients].sort((a, b) => {
-    if (mode === 'due') {
-      const da = a.due_date || '', db = b.due_date || '';
+    if (mode === 'due' || mode === 'approval') {
+      const f = mode === 'due' ? 'due_date' : 'approval_until', da = a[f] || '', db = b[f] || '';
       if (da !== db) return !da ? 1 : !db ? -1 : da < db ? -1 : 1;
       return byName(a, b);
     }

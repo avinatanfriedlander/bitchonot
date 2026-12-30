@@ -30,7 +30,7 @@ const S = { me: '', viewAs: '', tab: 'waiting', q: '', mgr: 'הכל', station: '
 let root = null, opts = null, dlg = null, timer = null;
 
 const clients = () => K.clients(S.data);
-const syncBoard = () => { if (S.data && opts?.card) S.data.boardDue = opts.card.boardDues(clients().map((c) => c.name)); };
+const syncBoard = () => { if (S.data && opts?.card) { const names = clients().map((c) => c.name); S.data.boardDue = opts.card.boardDues(names); S.data.alias = opts.card.aliases(names); } };
 const parts = () => K.waitingParts(S.data, S.viewAs, S.gone, today());
 const hidden = (key) => !!S.data && S.data.hides.includes(key);
 const clientKey = (c) => K.clientKey(c, S.viewAs);
@@ -81,7 +81,7 @@ function insCard({ item, client, kind }) {
   const what = kind === 'sign'
     ? (red ? `טיוטה מוכנה בחתימה ירוקה – לשלוח ללקוחות${note}, ואז ללחוץ "שלחתי ללקוחות"` : 'ביקשת חתימה ירוקה. כתוב לקלוד במחשב שלך: חתימות')
     : (red ? `צריך להקליד ת״ז${note}` : 'ביקשת ליד. כתוב לקלוד במחשב שלך: ביטוחים');
-  return `<div class="k-card"><div class="k-row"><button class="k-name k-link" type="button" data-kins="${esc(client.id)}">${esc(client.name)}</button>` +
+  return `<div class="k-card"><div class="k-row"><button class="k-name k-link" type="button" data-kins="${esc(client.id)}">${esc(K.nameOf(S.data, client.name))}</button>` +
     `<span class="k-tag ${red ? 'late' : ''}">${esc(item.title)}</span><span class="k-tag">${esc(K.since(item.ins_at))}</span></div>` +
     `<p class="k-text">${esc(what)}</p></div>`;
 }
@@ -268,14 +268,14 @@ function meetingCard(m) {
 }
 function meetingsBox(c) {
   const key = (m) => { const s = String(m.date || '').trim(); return /^\d{4}-\d{2}-\d{2}/.test(s) ? s : ''; };
-  const list = (S.data?.meetings || []).filter((m) => String(m.client || '').trim() === c.name).sort((x, y) => key(y).localeCompare(key(x)));
+  const list = (S.data?.meetings || []).filter((m) => K.nameOf(S.data, m.client) === c.name).sort((x, y) => key(y).localeCompare(key(x)));
   if (!list.length) return '';
   return K.section('meetings', 'פגישות', list.length === 1 ? 'פגישה אחת שסוכמה' : list.length + ' פגישות שסוכמו', list.map(meetingCard).join(''));
 }
 function clientDialog(c) {
   const reqs = S.data.requests.filter((r) => Number(r.row) === c.row && r.client === c.name).sort((x, y) => String(y.at).localeCompare(String(x.at)));
   const f = (k, v) => (v ? `<dt>${k}</dt><dd>${esc(v)}</dd>` : '');
-  const msg = S.data.messages.filter((m) => m.client === c.name).sort((x, y) => String(y.at).localeCompare(String(x.at)))[0];
+  const msg = S.data.messages.filter((m) => K.nameOf(S.data, m.client) === c.name).sort((x, y) => String(y.at).localeCompare(String(x.at)))[0];
   const facts = `${f('תאריך ביצוע משכנתא', c.boardId ? '' : c.mortgageExec)}${f('מתפעלת', c.op)}${f('סוג עסקה', c.deal)}${f('עדכון מסמכים מקלוד', c.claudeDocs)}${f('הוגשו לבנקים', c.submitted)}${f('איזה בנק נסגר', c.bankClosed)}${f('תוקף אישור', c.expiry)}${f('ביטוח', c.insurance)}${f('הערות לרוחמי', c.ruchami)}`;
   return `<h3>${esc(c.name)}</h3><div class="k-row">${c.urgent ? '<span class="k-tag hot">דחוף</span>' : ''}<span class="k-tag st" id="kstg">${esc(stationTag(c))}</span><span class="k-row k-end"><label for="kownTop">אחראי:</label>${ownerSelect(c, 'kownTop')}</span></div>` + (opts.card?.html(c) || '') +
     (facts ? K.section('facts', 'פרטים מהגיליון', esc([c.deal, c.op && `מתפעלת: ${c.op}`].filter(Boolean).join(' · ')), `<dl>${facts}</dl>`) : '') +

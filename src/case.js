@@ -148,6 +148,9 @@ function live(c) {
 // תאריכי הביצוע מלוח הבטחונות, לפי השם בגיליון (R81)
 export const boardDues = (names) => Object.fromEntries(names.map((name) => [name, linked({ name }).board]).filter(([, b]) => b?.due_date && !b.archived).map(([name, b]) => [name, { on: b.due_date, id: b.id }]));
 
+// שם אחד לכל לקוח (R83): השם בבטחונות או באיסוף מסמכים -> השם בגיליון, לפי החיבור
+export const aliases = (names) => Object.fromEntries(names.flatMap((name) => { const { intake, board } = linked({ name }); return [intake, board].filter((x) => x && !names.includes(x.name)).map((x) => [x.name, name]); }));
+
 // תגית ברשימת התיקים
 export function tag(c) {
   const f = fileOf(c), sign = C.signsSoon(f) ? `<span class="k-tag warn">${C.signText(C.daysUntil(f.contract_date))}</span>` : '';
